@@ -662,7 +662,14 @@ def tick_at(paths, hidden=(), **rt):
     return eng
 
 
-@pytest.mark.parametrize("canon, custom", [(0, b"1"), (1, b"0")])
+def test_the_lobby_has_no_line_for_the_standard_order():
+    eng = tick_at({b"InternetShell.backgroundparent.background": LOBBY})
+    eng.set("qm_order", src=b"ini", canon=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == []
+
+
+@pytest.mark.parametrize("canon, custom", [(0, b"1")])
 def test_the_lobby_gets_its_line_once_the_order_is_known(canon, custom):
     shell = {b"InternetShell.backgroundparent.background": LOBBY}
     eng = tick_at(shell)

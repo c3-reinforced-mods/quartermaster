@@ -370,7 +370,7 @@ in `ModLibraryGetData` order (mods.ini order), `<k>` a position, `<j>` a record.
 | `topi`, `topa` | scroll positions of the two lists |
 | `confchg`, `confn`, `conf<k>` | activation changes in the confirm dialog; its left column (`+ name`, `- name`, at most 14, the last one `... and N more`) |
 | `confon`, `confo<k>`, `confordchg` | its right column: the load order Apply leaves (`1. name`, always shown, at most 14), and whether it changed (head `Load order (changed):`) |
-| `lobby`, `lobbycustom`, `lobbies`, `lobbyoff` | the multiplayer lobby line: qmTick sets `lobby` = 1 and `lobbycustom` (custom load order) when the lobby window has no `qmlobby` text yet; EventQmManager draws it and counts `lobbies`; `lobbyoff` = 1 stops it for the process if the text cannot be found after it was made |
+| `lobby`, `lobbycustom`, `lobbies`, `lobbyoff` | the multiplayer lobby line, for a custom load order only (the standard order has none since 2026-12-05): qmTick sets `lobby` = 1 and `lobbycustom` = 1 when the order is custom and the lobby window has no `qmlobby` text yet; EventQmManager draws it and counts `lobbies`; `lobbyoff` = 1 stops it for the process if the text cannot be found after it was made |
 | `dn`, `d<k>` | the Details line (`dn` = 1, `d0`) |
 | `cmd`, `arg`, `argside`, `argto`, `argtext`, `close` | the command channel above |
 | `keycmd`, `keyvia`, `keyt` | the last Esc / Enter, the way it came (shortcut, key) and when, for taking one key once |

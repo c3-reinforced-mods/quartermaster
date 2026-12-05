@@ -59,9 +59,9 @@ requires:
 //!            (showinternetshell.inc:682, :687, :1813; the same path form as
 //!            eventinternetshell.inc:69) is looked up, and when it has no
 //!            child `qmlobby` yet, EventQmManager draws one (qm_ui lobby).
-//!            It says whether the running game's load order is custom: the
-//!            boot's qm_order `canon` = 0, the condition of the report's
-//!            multiplayer line (qmboot.pas). Without qm_order nothing is
+//!            Only a custom load order gets it (the boot's qm_order `canon`
+//!            = 0, the condition of the report's multiplayer line,
+//!            qmboot.pas); the standard order has no line (owner, 2026-12-05). Without qm_order nothing is
 //!            drawn: the order is not known. A missed name lookup is silent
 //!            (_gui_CreateParent looks up every new name, gui.script:447).
 //!
@@ -133,12 +133,10 @@ begin
    begin
       var qmTkOrd : Integer = ParserSelectByKey('qm_order');
       if (qmTkOrd<>0) then
-      if (ParserGetValueByKeyByHandle(qmTkOrd, 'src')<>'') then
+      // only a custom order gets the line: the standard one needs no word (the owner, 2026-12-05)
+      if (ParserGetValueByKeyByHandle(qmTkOrd, 'src')<>'') and (ParserGetIntValueByKeyByHandle(qmTkOrd, 'canon')=0) then
       begin
-         if (ParserGetIntValueByKeyByHandle(qmTkOrd, 'canon')=0) then
-         ParserSetIntValueByKeyByHandle(qmTkUi, 'lobbycustom', 1)
-         else
-         ParserSetIntValueByKeyByHandle(qmTkUi, 'lobbycustom', 0);
+         ParserSetIntValueByKeyByHandle(qmTkUi, 'lobbycustom', 1);
          ParserSetIntValueByKeyByHandle(qmTkUi, 'lobby', 1);
          GUIExecuteState('EventQmManager');
       end;
