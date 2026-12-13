@@ -138,6 +138,9 @@ begin
       ParserSetIntValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'argside', 1);
       ParserSetValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'argtext', '');
       StateMachineExecuteState(qmCoCore, 'qmUiAct', 0);
+      // the window's two states are added when it is wanted (qmuiensure.pas)
+      ParserSetIntValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'want', 1);
+      StateMachineExecuteState(GetTriggerManagerStateMachineHandle('qm_core'), 'qmUiEnsure', 0);
       GUIExecuteState('ShowQmManager');
    end;
 end;
@@ -170,6 +173,9 @@ begin
       StateMachineExecuteState(qmCoCore, 'qmTrial', 0);
       ParserSetValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'cmd', 'trialdone');
       StateMachineExecuteState(qmCoCore, 'qmUiAct', 0);
+      // the window's two states are added when it is wanted (qmuiensure.pas)
+      ParserSetIntValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'want', 1);
+      StateMachineExecuteState(GetTriggerManagerStateMachineHandle('qm_core'), 'qmUiEnsure', 0);
       GUIExecuteState('ShowQmManager');
    end;
 end;

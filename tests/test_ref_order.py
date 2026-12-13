@@ -299,3 +299,31 @@ def test_the_fingerprint_follows_the_load_order():
                     b"l SW_Frontline_Protocol off\n"
                     b"w 873048118 on 1552431982\n")
     assert FP.qhash(text) != FP.qhash(canon)
+
+
+def test_the_about_rules_hold_in_a_saved_and_an_applied_order():
+    # Index i of REG; the rule: row `a` must load after row `b`.
+    a, b = REG.index(WASD), REG.index(WS)
+    edges, on = [(b, a)], [True] * len(REG)
+    # Saved: WASD placed first, WS unseen (after every saved mod): WASD ends behind it.
+    lo = O.load_order(REG, QM, [SWFP, WASD, CONF], on, edges)
+    assert lo.src == b"saved" and _dirs(lo) == [SWFP, CONF, WS, WASD, QM]
+    assert lo.moved == [(a, b)] and not lo.ext
+    assert lo.save == [SWFP, CONF, WS, WASD]
+    assert O.order_file_after(lo, O.render_order([SWFP, WASD, CONF]))[0] == b"written"
+    # Healed once: the written order is a fixed point.
+    again = O.load_order(REG, QM, lo.save, on, edges)
+    assert again.rows == lo.rows and again.moved == [] and again.save is False
+    # An Apply against the rule is put right.
+    ap = O.apply_order(REG, QM, None, [WASD, CONF, SWFP, WS, QM], on, edges)
+    assert ap.src == b"apply" and _dirs(ap) == [CONF, SWFP, WS, WASD, QM] and ap.moved == [(a, b)]
+    # An Apply that equals the default (the rule step over mods.ini's order) deletes the file.
+    default = O.load_order(REG, QM, None, on, edges)
+    same = O.apply_order(REG, QM, lo.save, [REG[i] for i in default.rows], on, edges)
+    assert same.save is None
+    # A cycle, or a rule between a disabled pair, moves nothing.
+    assert O.load_order(REG, QM, [SWFP, WASD, CONF], on, edges, cyclic=True).moved == []
+    off = list(on)
+    off[b] = False
+    assert O.load_order(REG, QM, [SWFP, WASD, CONF], off, edges).moved == []
+    assert O.apply_order(REG, QM, None, [WASD, CONF, SWFP, WS, QM], off, edges).moved == []

@@ -265,7 +265,7 @@ def test_log_rules_hold_for_a_clean_boot():
     assert problems == [] and facts["present_checks"] == 1
 
 
-AFTER = ("ui ensure: screens gone (a map load reloaded the GUI machine); adding them again",
+AFTER = ("ui ensure: screens gone (a map load reloaded the GUI machine)",
          "ui ensure: added ShowQmManager lines=338 index=142",
          "ui ensure: added EventQmManager lines=132 index=143",
          "ui ensure: ready=1 adds=2 from .\\data\\quartermaster\\ui\\")

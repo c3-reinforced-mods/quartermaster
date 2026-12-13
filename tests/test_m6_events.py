@@ -222,7 +222,7 @@ class Gui(PAS5.Engine):
 
 def gui(n=4, ords=(0, 1, 2, 3), pe=(1, 1, 1, 1)):
     eng = Gui()
-    PAS5.load(eng, "EventQmManager")
+    PAS5.load(eng, "EventQmManager", "qmUiMenu")
     ui = {"n": n, "sel": -1}
     for k, i in enumerate(ords):
         ui["ord%d" % k] = i
@@ -462,11 +462,17 @@ def test_a_pick_in_the_list_of_groups_sends_its_entry():
     assert eng.sent[-1][:2] == (b"optgroup", 3) and len(eng.sent) == 3
 
 
+def menu(eng):
+    """qmUiMenu, the state that draws what Quartermaster adds to the game's own
+    screens (0.1.10: no GUI state, so it needs no event values)."""
+    PAS5.run(eng, "qmUiMenu")
+
+
 # ------------------------------------------------------------ the rename
 def test_rename_sets_the_menu_caption_width_first_and_counts():
     eng = gui()
     eng.set("qm_ui", rename=1)
-    event(eng)
+    menu(eng)
     assert eng.texts[MENU_CAPTION] == b"Mod Manager"
     assert eng.widths[MENU_CAPTION] == 8 * len(b"Mod Manager")
     assert (eng.key(b"qm_ui", b"rename"), eng.key(b"qm_ui", b"renames"),
@@ -481,7 +487,7 @@ QM_LINE = b"Quartermaster " + PAS5.H.QM_VERSION.encode()
 def test_the_version_line_is_a_text_of_its_own_a_line_above_the_game_s():
     eng = gui()
     eng.set("qm_ui", verline=1)
-    event(eng)
+    menu(eng)
     assert len(eng.made) == 1
     made = eng.made[0]
     assert (made["name"], made["parent"], made["text"]) == (b"qmver", FRAME, QM_LINE)
@@ -492,7 +498,7 @@ def test_the_version_line_is_a_text_of_its_own_a_line_above_the_game_s():
     assert eng.sent == []
     # Asked again while the text is there: nothing is made.
     eng.set("qm_ui", verline=1)
-    event(eng)
+    menu(eng)
     assert len(eng.made) == 1 and eng.key(b"qm_ui", b"vers") == b"1"
 
 
@@ -506,7 +512,7 @@ def test_the_version_line_goes_above_a_mod_s_own_line_over_the_game_s():
     eng.texts.update({nt: b"Ebel's New Terrain Mod v1.6.0.3", hidden: b"x", box: b""})
     eng.hidden.add(hidden)
     eng.set("qm_ui", verline=1)
-    event(eng)
+    menu(eng)
     assert eng.made[0]["y"] == VER_Y - 30 - LINE
     assert eng.texts[nt] == b"Ebel's New Terrain Mod v1.6.0.3"
     assert any(b"ui version line: made, vers=1 stack=2 " in ln for ln in eng.log)
@@ -517,7 +523,7 @@ def test_a_version_line_that_cannot_be_found_again_turns_itself_off():
     eng.natives["getguielementindexbynameparent"] = (
         lambda path, parent: PATHS.get(path, 0) if parent == TOP else 0)
     eng.set("qm_ui", verline=1)
-    event(eng)
+    menu(eng)
     assert eng.key(b"qm_ui", b"veroff") == b"1"
 
 
@@ -542,6 +548,10 @@ def tick(caption=b"Mod Manager", qmver=True, **rt):
         eng.named[b"qmver"] = 30                   # the frame has Quartermaster's line
     eng.set("qm_ui", ready=1)
     eng.set("qm_rt", **rt)
+    # What the tick draws outside the window is qmUiMenu's, and the states of the
+    # window are qmUiEnsure's: both stand in as recorders.
+    eng.states["qmuimenu"] = PAS5.Fake(lambda: eng.did.append(("run", "qmUiMenu")))
+    eng.states["qmuiensure"] = PAS5.Fake(lambda: eng.did.append(("run", "qmUiEnsure")))
     return eng
 
 
@@ -615,31 +625,38 @@ def test_the_guard_notice_is_drawn_again_when_a_rebuilt_menu_took_its_window():
 def test_the_tick_asks_for_the_caption_only_when_the_menu_drew_it_again():
     eng = tick(caption=b"Warsztat mod\xf3w", tick=0, uiapply=0)
     PAS5.run(eng, "qmTick")
-    assert eng.did == [("gui", b"EventQmManager")] and eng.key(b"qm_ui", b"rename") == b"1"
+    assert eng.did == [("run", "qmUiMenu")] and eng.key(b"qm_ui", b"rename") == b"1"
     eng = tick(tick=0, uiapply=0)
     PAS5.run(eng, "qmTick")
     assert eng.did == []
-    # Turned off when a caption did not read back, and without the screens.
-    for keys in ({"renameoff": 1}, {"ready": 0}):
-        eng = tick(caption=b"Warsztat", tick=0, uiapply=0)
-        eng.set("qm_ui", **keys)
-        PAS5.run(eng, "qmTick")
-        assert eng.did == []
+    # Turned off when a caption did not read back. Not gated by the window's
+    # states any more (0.1.10): the caption is drawn with `ready` = 0 too.
+    eng = tick(caption=b"Warsztat", tick=0, uiapply=0)
+    eng.set("qm_ui", renameoff=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == []
+    eng = tick(caption=b"Warsztat", tick=0, uiapply=0)
+    eng.set("qm_ui", ready=0)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == [("run", "qmUiMenu")] and eng.key(b"qm_ui", b"rename") == b"1"
 
 
 def test_the_tick_asks_for_the_version_line_only_when_the_menu_drew_it_again():
     eng = tick(qmver=False, tick=0, uiapply=0)
     PAS5.run(eng, "qmTick")
-    assert eng.did == [("gui", b"EventQmManager")] and eng.key(b"qm_ui", b"verline") == b"1"
+    assert eng.did == [("run", "qmUiMenu")] and eng.key(b"qm_ui", b"verline") == b"1"
     eng = tick(tick=0, uiapply=0)                     # the line is there
     PAS5.run(eng, "qmTick")
     assert eng.did == []
-    # Turned off when a line did not read back, and without the screens.
-    for keys in ({"veroff": 1}, {"ready": 0}):
-        eng = tick(qmver=False, tick=0, uiapply=0)
-        eng.set("qm_ui", **keys)
-        PAS5.run(eng, "qmTick")
-        assert eng.did == []
+    # Turned off when a line did not read back. Drawn with `ready` = 0 too.
+    eng = tick(qmver=False, tick=0, uiapply=0)
+    eng.set("qm_ui", veroff=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == []
+    eng = tick(qmver=False, tick=0, uiapply=0)
+    eng.set("qm_ui", ready=0)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == [("run", "qmUiMenu")] and eng.key(b"qm_ui", b"verline") == b"1"
 
 
 LOBBY = 70
@@ -665,8 +682,9 @@ def tick_at(paths, hidden=(), **rt):
 def test_the_lobby_has_no_line_for_the_standard_order():
     eng = tick_at({b"InternetShell.backgroundparent.background": LOBBY})
     eng.set("qm_order", src=b"ini", canon=1)
+    eng.set("qm_ui", lobbyrsoff=1)          # the second line is the next test's
     PAS5.run(eng, "qmTick")
-    assert eng.did == []
+    assert eng.did == [] and eng.key(b"qm_ui", b"lobby") == b""
 
 
 @pytest.mark.parametrize("canon, custom", [(0, b"1")])
@@ -674,8 +692,9 @@ def test_the_lobby_gets_its_line_once_the_order_is_known(canon, custom):
     shell = {b"InternetShell.backgroundparent.background": LOBBY}
     eng = tick_at(shell)
     eng.set("qm_order", src=b"ini", canon=canon)
+    eng.set("qm_ui", lobbyrsoff=1)          # the second line is the next test's
     PAS5.run(eng, "qmTick")
-    assert eng.did == [("gui", b"EventQmManager")]
+    assert eng.did == [("run", "qmUiMenu")]
     assert (eng.key(b"qm_ui", b"lobby"), eng.key(b"qm_ui", b"lobbycustom")) == (b"1", custom)
     # Not without the order, not twice, not once turned off, not outside the shell.
     for paths, order, ui in ((shell, None, {}), ({**shell, b"qmlobby": 80}, b"ini", {}),
@@ -683,8 +702,7 @@ def test_the_lobby_gets_its_line_once_the_order_is_known(canon, custom):
         eng = tick_at(paths)
         if order is not None:
             eng.set("qm_order", src=order, canon=canon)
-        if ui:
-            eng.set("qm_ui", **ui)
+        eng.set("qm_ui", lobbyrsoff=1, **ui)
         PAS5.run(eng, "qmTick")
         assert eng.did == [], (paths, order, ui)
 
@@ -796,7 +814,8 @@ def pumped(ui=None, **rt):
     eng.texts[MENU_CAPTION] = b"Mod manager"       # a frame would rename it
     eng.set("qm_ui", ready=1, **(ui or {}))
     eng.set("qm_rt", **rt)
-    for name in ("qmModFiles", "qmTrial", "qmUiAct", "qmSetSave", "qmBoot"):
+    for name in ("qmModFiles", "qmTrial", "qmUiAct", "qmSetSave", "qmBoot",
+                 "qmUiMenu", "qmUiEnsure"):
         eng.states[name.lower()] = PAS5.Fake((lambda n: lambda: eng.did.append(("run", n)))(name))
     eng.now = 2000.0
     return eng
@@ -857,12 +876,12 @@ def test_a_pumped_tick_draws_nothing_a_frame_draws():
     # harness run's walk into a skirmish (15 s over) waits for a frame.
     eng = pumped(tkat=0, gdshow=1, uishow=1, skphase=2, skt=1, rs=0)
     PAS5.run(eng, "qmPump")
-    assert [d for d in eng.did if d[0] == "gui"] == []
+    assert [d for d in eng.did if d[0] == "gui" or d[1] in ("qmUiMenu", "qmUiEnsure")] == []
     assert eng.key(b"qm_rt", b"gdshow") == b"1" and eng.key(b"qm_rt", b"skphase") == b"2"
     # the same keys on a frame: the tick draws
     eng = pumped(tkat=0, gdshow=1, rs=0)
     PAS5.run(eng, "qmTick")
-    assert ("gui", b"EventQmManager") in eng.did
+    assert ("run", "qmUiMenu") in eng.did
 
 
 @pytest.mark.parametrize("late", [5, 5000])
@@ -928,3 +947,197 @@ def test_the_heartbeat_says_when_a_long_tick_ended(work):
     assert eng.key(b"qm_rt", b"tkat") == b"20030"
     PAS5.run(eng, "qmPump")
     assert eng.key(b"qm_rt", b"pumps") == b""
+
+
+# ------------------------------------------- 0.1.10: the window's states are asked for
+def test_the_menu_draws_the_caption_the_version_line_and_the_lobby_line_with_ready_0():
+    # They were EventQmManager's, and so gated by qm_ui `ready`; qmUiMenu is not.
+    eng = gui()
+    eng.set("qm_ui", ready=0, rename=1)
+    menu(eng)
+    assert eng.texts[MENU_CAPTION] == b"Mod Manager"
+    eng.set("qm_ui", verline=1)
+    menu(eng)
+    assert [m["name"] for m in eng.made] == [b"qmver"]
+    # the lobby line: the shell's window is the element it goes into
+    eng = LobbyGui()
+    eng.set("qm_ui", ready=0, lobby=1, lobbycustom=1)
+    menu(eng)
+    assert [m["name"] for m in eng.made] == [b"qmlobby"]
+    assert eng.made[0]["color"] == b"999999" and b"custom load order" in eng.made[0]["text"]
+    assert eng.key(b"qm_ui", b"lobby") == b"0" and eng.key(b"qm_ui", b"lobbies") == b"1"
+
+
+class LobbyGui(Gui):
+    """The multiplayer lobby's main window (InternetShell.backgroundparent.background)
+    as the parent of the lines Quartermaster puts at its bottom edge."""
+    SHELL = b"InternetShell.backgroundparent.background"
+    WIN = 90
+
+    def __init__(self):
+        Gui.__init__(self)
+        PAS5.load(self, "qmUiMenu")
+
+    def n_GetGUIElementIndexByNameParent(self, path, parent):
+        if path == self.SHELL and parent == TOP:
+            return self.WIN
+        if parent == self.WIN:
+            return self.named.get(path, 0)
+        return Gui.n_GetGUIElementIndexByNameParent(self, path, parent)
+
+    def n_SetGUIElementVisible(self, h, v):
+        (self.hidden.discard if v else self.hidden.add)(h)
+
+    def n_gc_halParentMiddle(self):
+        return 4
+
+    def n_gc_halMiddle(self):
+        return 1
+
+    def n_gc_font_serif_12(self):
+        return 12
+
+
+def test_the_lobby_restart_line_shows_with_ready_1_hides_the_order_s_line_and_goes_with_ready_0():
+    eng = LobbyGui()
+    eng.set("qm_ui", ready=0, lobby=1, lobbycustom=0)
+    menu(eng)
+    order = eng.named[b"qmlobby"]
+    assert order not in eng.hidden
+    # the window's states are in: the restart line comes and the order's line goes
+    eng.set("qm_ui", ready=1, lobbyrs=1)
+    menu(eng)
+    rs = eng.named[b"qmlobbyrs"]
+    made = [m for m in eng.made if m["name"] == b"qmlobbyrs"]
+    assert len(made) == 1 and made[0]["color"] == b"FFDFAF" and made[0]["y"] == -14
+    assert made[0]["parent"] == LobbyGui.WIN and b"restart the game" in made[0]["text"]
+    assert rs not in eng.hidden and order in eng.hidden
+    assert eng.key(b"qm_ui", b"lobbyrs") == b"0" and eng.key(b"qm_ui", b"lobbyrsoff") != b"1"
+    # asked again while it shows: the same text, not a second one
+    menu(eng)
+    eng.set("qm_ui", lobbyrs=1)
+    menu(eng)
+    assert len([m for m in eng.made if m["name"] == b"qmlobbyrs"]) == 1
+    # a map load dropped the states: ready is 0 again, and the lines swap back
+    eng.set("qm_ui", ready=0, lobbyrs=1)
+    menu(eng)
+    assert rs in eng.hidden and order not in eng.hidden
+    assert eng.key(b"qm_ui", b"lobbyrsoff") != b"1"
+
+
+def test_a_restart_line_that_cannot_be_made_turns_the_asking_off():
+    eng = LobbyGui()
+    eng.natives["_gui_createtext"] = lambda *a: None        # the text never comes
+    eng.set("qm_ui", ready=1, lobbyrs=1)
+    menu(eng)
+    assert eng.key(b"qm_ui", b"lobbyrsoff") == b"1" and eng.key(b"qm_ui", b"lobbyrson") != b"1"
+
+
+def test_the_restart_line_remembers_what_it_set_whatever_the_engine_reads_back():
+    # a text in a hidden window may read as hidden: the line is not given up for that
+    eng = LobbyGui()
+    eng.natives["getguielementvisible"] = lambda h: False
+    eng.set("qm_ui", ready=1, lobbyrs=1)
+    menu(eng)
+    assert eng.key(b"qm_ui", b"lobbyrson") == b"1" and eng.key(b"qm_ui", b"lobbyrsoff") != b"1"
+    eng.set("qm_ui", ready=0, lobbyrs=1)
+    menu(eng)
+    assert eng.key(b"qm_ui", b"lobbyrson") == b"0" and eng.key(b"qm_ui", b"lobbyrsoff") != b"1"
+
+
+def shell_tick(rs=None, **ui):
+    """qmTick inside the multiplayer lobby, the order known and its line (80) there;
+    `rs` is None for no restart line, else the handle it has (81)."""
+    eng = tick_at({b"InternetShell.backgroundparent.background": LOBBY})
+    eng.set("qm_order", src=b"ini", canon=1)
+    eng.set("qm_ui", **ui)
+    kids = {b"qmlobby": 80}
+    if rs is not None:
+        kids[b"qmlobbyrs"] = 81
+    have = dict(PATHS)
+    have[b"InternetShell.backgroundparent.background"] = LOBBY
+    eng.natives["getguielementindexbynameparent"] = (
+        lambda path, parent: have.get(path, 0) if parent == TOP else
+        (kids.get(path, 0) if parent == LOBBY else eng.named.get(path, 0)))
+    return eng
+
+
+def test_the_tick_asks_for_the_restart_line_when_what_was_set_differs_from_ready():
+    # ready 1 and no line: asked
+    eng = shell_tick(ready=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == [("run", "qmUiMenu")] and eng.key(b"qm_ui", b"lobbyrs") == b"1"
+    # ready 1 and the line set shown: not asked, whatever the engine reads back
+    eng = shell_tick(rs=1, ready=1, lobbyrson=1)
+    eng.hidden.add(81)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == [] and eng.key(b"qm_ui", b"lobbyrs") == b""
+    # ready 1, the line there but set hidden: asked
+    eng = shell_tick(rs=1, ready=1, lobbyrson=0)
+    PAS5.run(eng, "qmTick")
+    assert eng.key(b"qm_ui", b"lobbyrs") == b"1"
+    # ready 1, set shown, and the lobby was built anew without the text: asked
+    eng = shell_tick(ready=1, lobbyrson=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.key(b"qm_ui", b"lobbyrs") == b"1"
+    # ready 0 (a map load dropped the states), the line still set shown: asked to hide it
+    eng = shell_tick(rs=1, ready=0, lobbyrson=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.key(b"qm_ui", b"lobbyrs") == b"1"
+    # ready 0 and no line, or ready 0 and the line set hidden: nothing to do
+    for rs in (None, 1):
+        eng = shell_tick(rs=rs, ready=0, lobbyrson=0)
+        PAS5.run(eng, "qmTick")
+        assert eng.did == [] and eng.key(b"qm_ui", b"lobbyrs") == b""
+
+
+def test_an_add_that_fails_is_asked_for_three_times_not_on_every_frame():
+    eng = tick(tick=0, gdshow=1)
+    eng.set("qm_ui", ready=0)
+    for _ in range(6):
+        PAS5.run(eng, "qmTick")
+    assert eng.did.count(("run", "qmUiEnsure")) == 3 and eng.key(b"qm_ui", b"enstry") == b"3"
+    # the states came after all: the count starts again for a later notice
+    eng.set("qm_ui", ready=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.key(b"qm_ui", b"enstry") == b"0"
+
+
+def test_lobbyrsoff_stops_the_tick_asking_for_the_restart_line():
+    eng = shell_tick(ready=1, lobbyrsoff=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == [] and eng.key(b"qm_ui", b"lobbyrs") == b""
+    # nowhere but in the lobby
+    eng = tick_at({})
+    eng.set("qm_ui", ready=1)
+    PAS5.run(eng, "qmTick")
+    assert eng.did == []
+
+
+@pytest.mark.parametrize("wanted", [{"gdshow": 1}, {"uishow": 1}, {"rs": 1, "sync": 1}])
+def test_the_tick_asks_for_the_window_s_states_when_a_notice_is_due(wanted):
+    eng = tick(tick=0, **wanted)
+    eng.set("qm_ui", ready=0)
+    PAS5.run(eng, "qmTick")
+    assert ("run", "qmUiEnsure") in eng.did and eng.key(b"qm_ui", b"want") == b"1"
+
+
+def test_the_tick_asks_for_the_window_s_states_for_the_guard_notice_mode_too():
+    eng = tick(tick=0)
+    eng.set("qm_ui", ready=0, mode=3)
+    PAS5.run(eng, "qmTick")
+    assert ("run", "qmUiEnsure") in eng.did and eng.key(b"qm_ui", b"want") == b"1"
+
+
+def test_the_tick_leaves_the_states_out_when_no_window_is_wanted_or_they_are_in():
+    eng = tick(tick=0)
+    eng.set("qm_ui", ready=0)
+    PAS5.run(eng, "qmTick")
+    assert ("run", "qmUiEnsure") not in eng.did and eng.key(b"qm_ui", b"want") == b""
+    eng = tick(tick=0, gdshow=1)                      # ready is 1: nothing to add
+    PAS5.run(eng, "qmTick")
+    assert ("run", "qmUiEnsure") not in eng.did and eng.key(b"qm_ui", b"want") == b""
+    eng = pumped(tkat=0, gdshow=1, uishow=1)          # a pumped run draws nothing
+    eng.set("qm_ui", ready=0)
+    PAS5.run(eng, "qmPump")
+    assert ("run", "qmUiEnsure") not in eng.did

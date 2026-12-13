@@ -225,8 +225,8 @@ begin
    else
    qmBtLine('OK', 'Your load order is kept; Quartermaster moved itself to the end.'+qmBtWhat);
 end;
-//! With no saved order the declared rules were applied to mods.ini's order
-//! (qmOrder, qm_order moved, mv<j>, mvb<j>: row mv<j> was put after row mvb<j>).
+//! The declared rules were applied to the order, whichever it came from -
+//! mods.ini's own, the saved one or an Apply's (qmOrder, qm_order moved, mv<j>, mvb<j>: row mv<j> was put after row mvb<j>).
 if (ParserGetIntValueByKeyByHandle(qmBtOrd, 'moved')>0) and (ParserSelectByKey('qm_about')<>0) then
 for qmBtK:=0 to ParserGetIntValueByKeyByHandle(qmBtOrd, 'moved')-1 do
 qmBtLine('OK', 'The load-order rules in about.cfg files were applied: '+ParserGetValueByKeyByHandle(ParserSelectByKey('qm_about'), 'tit'+IntToStr(ParserGetIntValueByKeyByHandle(qmBtOrd, 'mv'+IntToStr(qmBtK))))+' now loads after '+ParserGetValueByKeyByHandle(ParserSelectByKey('qm_about'), 'tit'+IntToStr(ParserGetIntValueByKeyByHandle(qmBtOrd, 'mvb'+IntToStr(qmBtK))))+'.');

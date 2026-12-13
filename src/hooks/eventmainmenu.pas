@@ -20,13 +20,17 @@ requires:
 //! front of `if (press='c') then`.
 //!
 //! `and` short-circuits (capability probes, probe 4), so the parser is read
-//! only when it exists. qm_ui `ready` is 1 only while both manager states are
-//! in the GUI machine (qmUiEnsure); until then, and in any installation where
-//! Quartermaster's controller never loaded, the button keeps its vanilla
-//! meaning.
+//! only when it exists. The manager's two states are not in the GUI machine
+//! until the window is wanted (0.1.10, qmuiensure.pas): the click sets qm_ui
+//! `want` and runs qmUiEnsure, which adds them, and `ready` is 1 once both
+//! are there. Without the parser qm_ui or the controller's trigger manager -
+//! an installation where Quartermaster's controller never loaded - and when
+//! the states could not be added, the button keeps its vanilla meaning.
 var qmMmUi : Integer = ParserSelectByKey('qm_ui');
-if (qmMmUi<>0) and (GetIntValueByName('Tag')=108) and (GetValueByName('Press')='c') and (ParserGetIntValueByKeyByHandle(qmMmUi, 'ready')=1) then
+if (qmMmUi<>0) and (GetIntValueByName('Tag')=108) and (GetValueByName('Press')='c') and (GetTriggerManagerStateMachineHandle('qm_core')<>0) then
 begin
-   ExecuteState('ShowQmManager');
-   exit;
+   ParserSetIntValueByKeyByHandle(qmMmUi, 'want', 1);
+   StateMachineExecuteState(GetTriggerManagerStateMachineHandle('qm_core'), 'qmUiEnsure', 0);
+   if (ParserGetIntValueByKeyByHandle(qmMmUi, 'ready')=1) then
+   begin ExecuteState('ShowQmManager'); exit; end;
 end;

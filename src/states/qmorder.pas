@@ -22,16 +22,21 @@ requires: inchead
 //!     Since 0.1.8 the about.cfg load-order rules (qm_about pre<i>) are put
 //!     right by the smallest move: a mod that sits before an enabled mod it must
 //!     load after goes to just behind the last such mod, nothing else moves; a
-//!     cycle of rules (qm_mods cycn) moves nothing. qm_order moved, mv<j>, mvb<j>;
+//!     cycle of rules (qm_mods cycn) moves nothing. qm_order moved, mv<j>, mvb<j>.
+//!     The same step runs over every source's order, once it is assembled
+//!     (Quartermaster left out): the saved and the applied one too, so that a
+//!     mod that subscribes later (placed after the saved mods) cannot leave a
+//!     rule broken for good;
 //!   - a saved order: its dirs that are still registered, in its order; then
 //!     the mods it does not place yet, in mods.ini's order; Quartermaster
-//!     last. The file is written back when that changed it; when none of its
+//!     last; then the rule step above. The file is written back when that (or
+//!     the step) changed it; when none of its
 //!     dirs is registered any more it is deleted (mods.ini's order again);
 //!   - an Apply of the manager window that changed the order (qm_rt
 //!     uiapplyorder = 1, uiapplyordn, uiapplyord<k>; docs/ui.md): that order,
 //!     if it lists every registered dir exactly once (compared folded), with
 //!     Quartermaster moved last; saved, or order.cfg deleted when it is
-//!     mods.ini's order. Otherwise the saved order stays and the log says why.
+//!     rule 1's order (the one above). Otherwise the saved order stays and the log says why.
 //! Every consumer after this state reads the load order from qm_mods: ord<k>
 //! and pos<i> are rewritten to it (the index's providers, the plan's winner,
 //! the fingerprint's lines, the report and the window all follow), and
@@ -60,7 +65,9 @@ requires: inchead
 //! qm_order keys: src (ini, saved, apply), canon (1 = the enabled mods'
 //! load order is their canonical order: nothing for MP players to agree on),
 //! ext (1 = mods.ini had the placed mods in another order than the saved one,
-//! an outside reorder, e.g. modman), unseen and u<j>, dropped and d<j>, file
+//! an outside reorder, e.g. modman; asked before the rule step, so a rule's
+//! move never sets it), moved and mv<j> / mvb<j> (the rule step's moves, every
+//! source), unseen and u<j>, dropped and d<j>, file
 //! (same, written, deleted, failed), why (an Apply's order not used: count,
 //! dirs). qm_ini_in: n, dir<k>, dis<k> (True / False, as the engine spells
 //! them).
@@ -107,6 +114,46 @@ var qmOrMvB : array [0..4095] of Integer;
 var qmOrMv : Integer = 0;
 var qmOrAb : Integer = ParserSelectByKey('qm_about');
 var qmOrOrd : Integer = ParserSelectByKey('qm_order');
+var qmOrW : array [0..255] of Integer;
+var qmOrWn : Integer = 0;
+var qmOrRules : Boolean = False;
+
+//! The about.cfg step of every source (ref/order.py rule_moves) on qmOrW[0..
+//! qmOrWn-1], Quartermaster left out: qm_about pre<i> lists the rows that load
+//! before row i. Walking from the front, a row that sits before an enabled mod
+//! it must load after moves to just behind the last such mod; nothing else
+//! moves, and the row is looked at again where it lands. What moved goes to
+//! qmOrMvA (the row) / qmOrMvB (the row it was put after), counted in qmOrMv.
+procedure qmOrStep;
+begin
+   var qmOsK : Integer = 0;
+   var qmOsI : Integer;
+   var qmOsJ : Integer;
+   var qmOsHit : Integer;
+   var qmOsT : String;
+   while (qmOrRules) and (qmOsK<qmOrWn) and (qmOrMv<4096) do
+   begin
+      qmOsI := qmOrW[qmOsK];
+      qmOsT := ParserGetValueByKeyByHandle(qmOrAb, 'pre'+IntToStr(qmOsI));
+      qmOsHit := -1;
+      if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOsI))=1) then
+      for qmOsJ:=0 to qmOrWn-1 do
+      if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOrW[qmOsJ]))=1) and (StrPos('|'+IntToStr(qmOrW[qmOsJ])+'|', qmOsT)>0) then
+      qmOsHit := qmOsJ;
+      if (qmOsHit>qmOsK) then
+      begin
+         qmOrMvA[qmOrMv] := qmOsI;
+         qmOrMvB[qmOrMv] := qmOrW[qmOsHit];
+         qmOrMv := qmOrMv+1;
+         for qmOsJ:=qmOsK to qmOsHit-1 do
+         qmOrW[qmOsJ] := qmOrW[qmOsJ+1];
+         qmOrW[qmOsHit] := qmOsI;
+      end
+      else
+      qmOsK := qmOsK+1;
+   end;
+end;
+
 if (qmOrOrd=0) then
 qmOrOrd := ParserCreate('qm_order');
 ParserClearByHandle(qmOrOrd);
@@ -150,42 +197,22 @@ begin
    qmOrIsSelf[qmOrI] := 1;
 end;
 //! Rule 1's order (ref/order.py rule_moves): mods.ini's own, Quartermaster
-//! left out, with the about.cfg load-order rules (qm_about pre<i>: the rows
-//! that load before row i) put right by the smallest move. Walking from the
-//! front, a row that sits before an enabled mod it must load after moves to
-//! just behind the last such mod; nothing else moves, and the row is looked at
-//! again where it lands. A cycle (qm_mods cycn, qmModList) moves nothing.
+//! left out, with the about.cfg load-order rules put right by qmOrStep. A cycle
+//! (qm_mods cycn, qmModList) moves nothing. It is the order with no saved
+//! order, and what an Apply's order is compared with.
 for qmOrI:=0 to qmOrN-1 do
 if (qmOrIsSelf[qmOrI]=0) then
 begin
    qmOrRi[qmOrRiN] := qmOrI;
    qmOrRiN := qmOrRiN+1;
 end;
-if (qmOrAb<>0) and (ParserGetIntValueByKeyByHandle(qmOrAb, 'n')=qmOrN) and (ParserGetIntValueByKeyByHandle(qmOrMods, 'cycn')=0) then
-begin
-   qmOrK := 0;
-   while (qmOrK<qmOrRiN) and (qmOrMv<4096) do
-   begin
-      qmOrI := qmOrRi[qmOrK];
-      qmOrT := ParserGetValueByKeyByHandle(qmOrAb, 'pre'+IntToStr(qmOrI));
-      qmOrHit := -1;
-      if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOrI))=1) then
-      for qmOrJ:=0 to qmOrRiN-1 do
-      if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOrRi[qmOrJ]))=1) and (StrPos('|'+IntToStr(qmOrRi[qmOrJ])+'|', qmOrT)>0) then
-      qmOrHit := qmOrJ;
-      if (qmOrHit>qmOrK) then
-      begin
-         qmOrMvA[qmOrMv] := qmOrI;
-         qmOrMvB[qmOrMv] := qmOrRi[qmOrHit];
-         qmOrMv := qmOrMv+1;
-         for qmOrJ:=qmOrK to qmOrHit-1 do
-         qmOrRi[qmOrJ] := qmOrRi[qmOrJ+1];
-         qmOrRi[qmOrHit] := qmOrI;
-      end
-      else
-      qmOrK := qmOrK+1;
-   end;
-end;
+qmOrRules := (qmOrAb<>0) and (ParserGetIntValueByKeyByHandle(qmOrAb, 'n')=qmOrN) and (ParserGetIntValueByKeyByHandle(qmOrMods, 'cycn')=0);
+for qmOrK:=0 to qmOrRiN-1 do
+qmOrW[qmOrK] := qmOrRi[qmOrK];
+qmOrWn := qmOrRiN;
+qmOrStep;
+for qmOrK:=0 to qmOrRiN-1 do
+qmOrRi[qmOrK] := qmOrW[qmOrK];
 //! The saved order: `;format|1`, then `;o|<dir>` per mod (the parser keeps
 //! the leading `;` of each value).
 var qmOrSrc : Integer = qmIncLoad('qm_order_src', qmOrPath);
@@ -287,7 +314,7 @@ begin
    qmOrExt := 1;
 end;
 //! Then every mod not placed, in mods.ini's order (with no saved order: all
-//! of them, and nothing moves but Quartermaster), and Quartermaster last.
+//! of them, rule 1's rows), and Quartermaster last.
 if (qmOrSrcName='ini') then
 begin
    for qmOrK:=0 to qmOrRiN-1 do
@@ -295,25 +322,36 @@ begin
       qmOrRow[qmOrM] := qmOrRi[qmOrK];
       qmOrM := qmOrM+1;
    end;
-   for qmOrK:=0 to qmOrMv-1 do
-   begin
-      ParserSetIntValueByKeyByHandle(qmOrOrd, 'mv'+IntToStr(qmOrK), qmOrMvA[qmOrK]);
-      ParserSetIntValueByKeyByHandle(qmOrOrd, 'mvb'+IntToStr(qmOrK), qmOrMvB[qmOrK]);
-      qmLog('order: '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrMvA[qmOrK]))+' moved after '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrMvB[qmOrK]))+' (about.cfg load-order rules)');
-   end;
 end
 else
-for qmOrI:=0 to qmOrN-1 do
-if (qmOrTaken[qmOrI]=0) and (qmOrIsSelf[qmOrI]=0) then
 begin
-   qmOrRow[qmOrM] := qmOrI;
-   qmOrM := qmOrM+1;
-   if (qmOrSrcName='saved') then
+   for qmOrI:=0 to qmOrN-1 do
+   if (qmOrTaken[qmOrI]=0) and (qmOrIsSelf[qmOrI]=0) then
    begin
-      ParserSetValueByKeyByHandle(qmOrOrd, 'u'+IntToStr(qmOrUnseen), ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrI)));
-      qmOrUnseen := qmOrUnseen+1;
-      qmLog('order: '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrI))+' is not in the saved order yet; placed before Quartermaster');
+      qmOrRow[qmOrM] := qmOrI;
+      qmOrM := qmOrM+1;
+      if (qmOrSrcName='saved') then
+      begin
+         ParserSetValueByKeyByHandle(qmOrOrd, 'u'+IntToStr(qmOrUnseen), ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrI)));
+         qmOrUnseen := qmOrUnseen+1;
+         qmLog('order: '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrI))+' is not in the saved order yet; placed before Quartermaster');
+      end;
    end;
+   //! The same smallest-move step as rule 1 over the saved or applied rows
+   //! (the moves of rule 1's own run are not this order's).
+   for qmOrK:=0 to qmOrM-1 do
+   qmOrW[qmOrK] := qmOrRow[qmOrK];
+   qmOrWn := qmOrM;
+   qmOrMv := 0;
+   qmOrStep;
+   for qmOrK:=0 to qmOrM-1 do
+   qmOrRow[qmOrK] := qmOrW[qmOrK];
+end;
+for qmOrK:=0 to qmOrMv-1 do
+begin
+   ParserSetIntValueByKeyByHandle(qmOrOrd, 'mv'+IntToStr(qmOrK), qmOrMvA[qmOrK]);
+   ParserSetIntValueByKeyByHandle(qmOrOrd, 'mvb'+IntToStr(qmOrK), qmOrMvB[qmOrK]);
+   qmLog('order: '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrMvA[qmOrK]))+' moved after '+ParserGetValueByKeyByHandle(qmOrMods, 'dir'+IntToStr(qmOrMvB[qmOrK]))+' (about.cfg load-order rules)');
 end;
 for qmOrI:=0 to qmOrN-1 do
 if (qmOrIsSelf[qmOrI]=1) then
@@ -432,10 +470,7 @@ ParserSetIntValueByKeyByHandle(qmOrOrd, 'canon', qmOrCanon);
 ParserSetIntValueByKeyByHandle(qmOrOrd, 'ext', qmOrExt);
 ParserSetIntValueByKeyByHandle(qmOrOrd, 'unseen', qmOrUnseen);
 ParserSetIntValueByKeyByHandle(qmOrOrd, 'dropped', qmOrDropped);
-if (qmOrSrcName='ini') then
-ParserSetIntValueByKeyByHandle(qmOrOrd, 'moved', qmOrMv)
-else
-ParserSetIntValueByKeyByHandle(qmOrOrd, 'moved', 0);
+ParserSetIntValueByKeyByHandle(qmOrOrd, 'moved', qmOrMv);
 ParserSetValueByKeyByHandle(qmOrOrd, 'file', qmOrFile);
 ParserSetValueByKeyByHandle(qmOrOrd, 'why', qmOrWhy);
 qmLog('order: src='+qmOrSrcName+' canon='+IntToStr(qmOrCanon)+' ext='+IntToStr(qmOrExt)+' unseen='+IntToStr(qmOrUnseen)+' dropped='+IntToStr(qmOrDropped)+' order.cfg='+qmOrFile);

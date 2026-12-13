@@ -1188,17 +1188,39 @@ def screen_files(base=UI_DIR, without=()):
     return out
 
 
-def ensure(eng, qmdir=PAS5.QM):
-    """One DoCreate's qmUiEnsure (the record field made a name: gamemode)."""
+def ensure(eng, qmdir=PAS5.QM, want=1):
+    """One DoCreate's qmUiEnsure (the record field made a name: gamemode).
+    Since 0.1.10 it adds the window's states only while qm_ui `want` is 1 (the
+    button's click or a notice sets it): `want` is what the caller sets first,
+    None for a plain DoCreate that leaves the key as it is."""
     code = [l.replace(b"gInterface.gamemode", b"qmxgintgamemode")
             for l in PAS5.sources()["qmuiensure"]]
     eng.states["qmuiensure"] = PAS.State(code, eng)
     if qmdir is not None:
         eng.set("qm_rt", qmdir=qmdir)
+    if want is not None:
+        eng.set("qm_ui", want=want)
     eng.states["qmuiensure"].run()
 
 
-def test_the_first_main_menu_adds_both_screens_with_their_code():
+def test_a_main_menu_adds_nothing_while_no_window_is_wanted():
+    # The states are code of the scripts' checksum (0.1.10): at every main
+    # menu until a window is wanted the GUI machine stays as the game made it.
+    eng = Machine(screen_files())
+    for _ in range(3):
+        ensure(eng, want=None)
+    assert eng.machine == {}
+    assert eng.key(b"qm_ui", b"ready") != b"1" and eng.key(b"qm_ui", b"adds") == b""
+    assert [l for l in eng.log if b"ui ensure" in l] == []
+    ensure(eng, want=0)
+    assert eng.machine == {}
+    # a battle never adds, wanted or not
+    eng.gamemode = 2
+    ensure(eng)
+    assert eng.machine == {}
+
+
+def test_the_first_main_menu_that_wants_the_window_adds_both_screens_with_their_code():
     eng = Machine(screen_files())
     ensure(eng)
     for name in (b"ShowQmManager", b"EventQmManager"):
@@ -1222,22 +1244,29 @@ def test_the_check_remembers_where_it_added_the_window():
     assert b"index=140" in b"\n".join(eng.log)
 
 
-def test_a_map_load_drops_the_screens_and_they_come_back_without_an_error_line():
+def test_a_map_load_drops_the_screens_and_the_next_docreate_does_not_add_them_back():
     eng = Machine(screen_files())
     ensure(eng)
     eng.machine = {}                     # a battle reloaded the GUI machine from menu.aix
     eng.gamemode = 2
     n = len(eng.log)
-    ensure(eng)                          # the battle's own DoCreate: nothing at all
+    ensure(eng, want=None)               # the battle's own DoCreate: nothing at all
     assert len(eng.log) == n and eng.machine == {}
     eng.gamemode = MAINMENU
-    ensure(eng)
+    ensure(eng, want=None)
     assert not [l for l in eng.log if l.startswith(b"ERROR")]       # no lookup by name
-    assert b"[qm] ui ensure: screens gone (a map load reloaded the GUI machine); adding them " \
-        b"again" in eng.log
+    assert b"[qm] ui ensure: screens gone (a map load reloaded the GUI machine)" in eng.log
+    # noticed, not added again: the window is not wanted until something asks
+    assert eng.machine == {}
+    assert [eng.key(b"qm_ui", k) for k in (b"ready", b"show", b"event", b"want")] == [b"0"] * 4
+    ensure(eng, want=None)
+    ensure(eng, want=None)
+    assert eng.machine == {} and eng.key(b"qm_ui", b"adds") == b"1"
+    # asked for again, they are added as the first time, and then checked the same way
+    ensure(eng)
     assert set(eng.machine) == {b"ShowQmManager", b"EventQmManager"}
     assert eng.key(b"qm_ui", b"adds") == b"2" and eng.key(b"qm_ui", b"checks") == b"1"
-    ensure(eng)                          # and the second life of the screens checks the same way
+    ensure(eng, want=None)
     assert eng.log[-1] == b"[qm] ui ensure: screens present checks=2 adds=2"
 
 
@@ -1255,9 +1284,11 @@ def test_a_state_whose_index_the_engine_did_not_give_is_never_added_twice():
     assert not [l for l in eng.log if l.startswith(b"ERROR")]
     eng.machine = {}
     eng.gamemode = 2
-    ensure(eng)
+    ensure(eng, want=None)
     eng.gamemode = MAINMENU
-    ensure(eng)                                       # gone: one ERROR, then added once
+    ensure(eng, want=None)                            # gone: one ERROR, nothing added
+    assert eng.machine == {}
+    ensure(eng)                                       # asked for again: added once
     assert [l for l in eng.log if l.startswith(b"ERROR")] == [
         b"ERROR| 9 |error (): TXStateMachine.IndexOfState(ShowQmManager)"]
     assert set(eng.machine) == {b"ShowQmManager", b"EventQmManager"}
@@ -1271,11 +1302,12 @@ def test_another_state_at_the_remembered_index_counts_as_gone():
     ensure(eng)
     eng.machine = {b"SomeoneElsesState": []}       # reloaded; a mod's state sits at index 140
     eng.gamemode = 2
-    ensure(eng)
+    ensure(eng, want=None)
     eng.gamemode = MAINMENU
+    ensure(eng, want=None)
+    assert b"[qm] ui ensure: screens gone (a map load reloaded the GUI machine)" in eng.log
+    assert set(eng.machine) == {b"SomeoneElsesState"}
     ensure(eng)
-    assert b"[qm] ui ensure: screens gone (a map load reloaded the GUI machine); adding them " \
-        b"again" in eng.log
     assert set(eng.machine) == {b"SomeoneElsesState", b"ShowQmManager", b"EventQmManager"}
     assert eng.key(b"qm_ui", b"showidx") == b"141"
 
@@ -1289,8 +1321,9 @@ def test_if_the_engine_logs_for_an_index_past_the_end_the_error_is_what_the_run_
     ensure(eng)
     eng.machine = {}
     eng.gamemode = 2
-    ensure(eng)
+    ensure(eng, want=None)
     eng.gamemode = MAINMENU
+    ensure(eng, want=None)
     ensure(eng)
     assert set(eng.machine) == {b"ShowQmManager", b"EventQmManager"}
     errors = [l for l in eng.log if l.startswith(b"ERROR")]
@@ -1322,3 +1355,78 @@ def test_without_its_own_folder_the_screens_come_through_the_overlay():
     eng = Machine(screen_files(base=base))
     ensure(eng, qmdir=None)               # no qm_rt at all
     assert eng.key(b"qm_ui", b"ready") == b"1"
+
+
+# ------------------------------------------------ the main menu button's hook (0.1.10)
+class ButtonMachine(Machine):
+    """Machine with the event values of the main menu's button and the calls the
+    hook ends in."""
+
+    def __init__(self, files, tag=108, press=b"c"):
+        Machine.__init__(self, files)
+        self.values = {b"tag": tag, b"press": press}
+        self.executed = []
+
+    def n_GetIntValueByName(self, k):
+        return self.values.get(k.lower(), 0)
+
+    def n_GetValueByName(self, k):
+        return self.values.get(k.lower(), b"")
+
+    def n_ExecuteState(self, name):
+        self.executed.append(name)
+
+
+def click(eng):
+    """The hook's lines, run as the main menu's event state runs them; returns
+    whether they left the state (the click was taken)."""
+    import hbuild as H
+    code = H.render_lines(
+        next(h for h in H.load_hooks() if h.path == "src/hooks/eventmainmenu.pas"), {})
+    eng.states["qmuiensure"] = PAS.State(
+        [l.replace(b"gInterface.gamemode", b"qmxgintgamemode") for l in PAS5.sources()["qmuiensure"]],
+        eng)
+    eng.set("qm_rt", qmdir=PAS5.QM)
+    PAS.State(code, eng).run()
+    return bool(eng.executed)
+
+
+def test_the_buttons_click_adds_both_states_and_opens_the_window():
+    eng = ButtonMachine(screen_files())
+    eng.set("qm_ui", ready=0)
+    ensure(eng, want=None)                        # the DoCreate: nothing in the machine
+    assert eng.machine == {}
+    assert click(eng)
+    assert set(eng.machine) == {b"ShowQmManager", b"EventQmManager"}
+    # the request is used once: a later DoCreate finds nothing asked
+    assert eng.key(b"qm_ui", b"want") == b"0" and eng.key(b"qm_ui", b"ready") == b"1"
+    assert eng.executed == [b"ShowQmManager"]
+
+
+def test_the_buttons_click_keeps_the_game_s_meaning_when_the_states_could_not_be_added():
+    eng = ButtonMachine(screen_files(without=(b"EventQmManager",)))
+    eng.set("qm_ui", ready=0)
+    assert not click(eng) and eng.executed == []
+    assert eng.key(b"qm_ui", b"want") == b"0" and eng.key(b"qm_ui", b"ready") != b"1"
+    # the failed add is not tried again by the next DoCreate, the file there or not
+    before = dict(eng.machine)
+    ensure(eng, want=None)
+    assert eng.machine == before
+
+
+def test_a_click_before_the_docreate_after_a_map_load_still_opens_the_window():
+    eng = ButtonMachine(screen_files())
+    eng.set("qm_ui", ready=0)
+    assert click(eng)
+    eng.machine.clear()                           # a map load: the states are gone, `ready` is stale
+    eng.executed[:] = []
+    assert click(eng)
+    assert set(eng.machine) == {b"ShowQmManager", b"EventQmManager"}
+    assert eng.key(b"qm_ui", b"ready") == b"1" and eng.executed == [b"ShowQmManager"]
+
+
+def test_another_button_adds_nothing():
+    eng = ButtonMachine(screen_files(), tag=107)
+    eng.set("qm_ui", ready=0)
+    assert not click(eng)
+    assert eng.machine == {} and eng.key(b"qm_ui", b"want") == b""

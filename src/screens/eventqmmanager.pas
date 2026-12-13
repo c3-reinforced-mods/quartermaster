@@ -1,7 +1,7 @@
 screen: EventQmManager
 into: data/quartermaster/ui/eventqmmanager.inc
 helpers: qmlog
-requires: version, maxsettings
+requires: maxsettings
 ---
 //! Events of the manager window. A GUI state, so it can read the event values
 //! (capability probes, probe 9a); it only translates each event into one
@@ -42,144 +42,14 @@ requires: version, maxsettings
 //! controller did not take (qmUiAct clears `cmd` first thing) closes the
 //! window here rather than leaving it stuck over the main menu.
 //!
-//! qm_ui `rename` = 1 (set by qmTick) asks for the main menu's "Mod manager"
-//! button caption instead: the vanilla way to change a caption at run time,
-//! width first (eventprofile.inc:43-67), on the button's text child `txtbtn`
-//! (showmainmenu.inc:16-24, :141).
-//!
-//! qm_ui `verline` = 1 (set by qmTick) asks for Quartermaster's version in the
-//! main menu's bottom-right corner instead, where the game shows its own
-//! (the text `ver` of the left frame, showmainmenu.inc:173) and where
-//! SW_Frontline_Protocol adds its line (its showmainmenu.inc:173).
-//! Quartermaster ships no showmainmenu.inc (its files are the hook files,
-//! plan S5), so it adds a text of its own, `qmver`, to that frame, and leaves
-//! every text the menu made as it is. It goes one line above the stack of
-//! texts the menu keeps there: `ver`, and each visible text of the frame
-//! whose y lies less than two heights above the stack's top - New Terrain
-//! Mod puts its own version a line above the game's
-//! (its showmainmenu.inc:174-175). The first try of 2026-09-30 grew `ver` by a
-//! line instead, and the game's line then ran into New Terrain's (in game,
-//! run look-wsD). The text is made the way the menu makes `ver` (anchored to
-//! the frame's right and bottom, gc_font_serif_10), in the manager window's
-//! head colour (FFDFAF).
-//!
-//! qm_ui `lobby` = 1 (set by qmTick) asks for Quartermaster's line in the
-//! multiplayer lobby instead: one text `qmlobby` in the main window of the
-//! internet shell, InternetShell.backgroundparent.background (the parent is
-//! named after the state, misc.script:1929-1936; showinternetshell.inc:682,
-//! :687, :1813). It says whether the load order is custom (qm_ui
-//! `lobbycustom`, from the boot's qm_order `canon`). It is made once per
-//! window: the shell redraws itself in place (bupdate True, :526, so
-//! _gui_CreateParent keeps every child, gui.script:446-452) and is hidden,
-//! not removed, when the player leaves it (eventinternetshell.inc:219-220,
-//! :232). It sits at the window's bottom edge, centred and at most 460 wide,
-//! clear of the chat input above it (showmultiplayerchat.inc:103) and of the
-//! "Rating game" check box and the "Change profile" button beside it
-//! (showinternetshell.inc:1787, :871); docs/ui.md has the arithmetic.
+//! The main menu's button caption, the version line and the lobby line are
+//! not drawn here any more (0.1.10): qmUiMenu draws them from the controller,
+//! so that they need no state of the GUI machine (qmuiensure.pas has why).
 var qmEmUi : Integer = ParserSelectByKey('qm_ui');
 if (qmEmUi<>0) and (ParserGetIntValueByKeyByHandle(qmEmUi, 'ping')=1) then
 begin
    ParserSetIntValueByKeyByHandle(qmEmUi, 'ping', 0);
    ParserSetIntValueByKeyByHandle(qmEmUi, 'pong', 1);
-   exit;
-end;
-if (qmEmUi<>0) and (ParserGetIntValueByKeyByHandle(qmEmUi, 'rename')=1) then
-begin
-   ParserSetIntValueByKeyByHandle(qmEmUi, 'rename', 0);
-   var qmEmBtn : Integer = GetGUIElementIndexByNameParent('MainMenu.col1.row1.wnewgame.bmodman.txtbtn', _gui_GetTop);
-   // The main menu button's caption.
-   var qmEmCap : String = qmTL('Mod Manager');
-   if (qmEmBtn<>0) then
-   begin
-      var qmEmCapW : Integer = _gui_GetFontTextWidth(qmEmCap, gc_font_serif_15);
-      SetGUIElementWidth(qmEmBtn, qmEmCapW);
-      SetGUIElementLogicWidth(qmEmBtn, qmEmCapW);
-      SetGUIElementText(qmEmBtn, qmEmCap);
-      ParserSetIntValueByKeyByHandle(qmEmUi, 'renames', ParserGetIntValueByKeyByHandle(qmEmUi, 'renames')+1);
-      // A caption that does not read back as set would be set again every frame.
-      if (GetGUIElementText(qmEmBtn)<>qmEmCap) then
-      ParserSetIntValueByKeyByHandle(qmEmUi, 'renameoff', 1);
-      qmLog('ui rename: main menu button caption set, renames='+IntToStr(ParserGetIntValueByKeyByHandle(qmEmUi, 'renames'))+' reads back=['+GetGUIElementText(qmEmBtn)+'] off='+IntToStr(ParserGetIntValueByKeyByHandle(qmEmUi, 'renameoff')));
-   end;
-   exit;
-end;
-if (qmEmUi<>0) and (ParserGetIntValueByKeyByHandle(qmEmUi, 'verline')=1) then
-begin
-   ParserSetIntValueByKeyByHandle(qmEmUi, 'verline', 0);
-   var qmEmVer : Integer = GetGUIElementIndexByNameParent('MainMenu.col1.row1.wnewgame.ver', _gui_GetTop);
-   if (qmEmVer<>0) then
-   begin
-      var qmEmVerPar : Integer = GetGUIElementParentByIndex(qmEmVer);
-      if (GetGUIElementIndexByNameParent('qmver', qmEmVerPar)=0) then
-      begin
-         var qmEmTopY : Integer = GetGUIElementPositionY(qmEmVer);
-         var qmEmTopH : Integer = GetGUIElementHeight(qmEmVer);
-         var qmEmStack : Integer = 1;
-         var qmEmMore : Boolean = True;
-         var qmEmC : Integer;
-         var qmEmCy : Integer;
-         var qmEmK : Integer;
-         while (qmEmMore) and (qmEmStack<8) do
-         begin
-            qmEmMore := False;
-            for qmEmK:=0 to GetGUIElementChildrenCount(qmEmVerPar)-1 do
-            if (not qmEmMore) then
-            begin
-               qmEmC := GetGUIElementChildrenByIndex(qmEmVerPar, qmEmK);
-               qmEmCy := GetGUIElementPositionY(qmEmC);
-               if (qmEmC<>qmEmVer) and (GetGUIElementVisible(qmEmC)) and (GetGUIElementText(qmEmC)<>'') and (qmEmCy<qmEmTopY) and (qmEmCy>qmEmTopY-2*qmEmTopH) then
-               begin
-                  qmEmTopY := qmEmCy;
-                  qmEmTopH := GetGUIElementHeight(qmEmC);
-                  qmEmStack := qmEmStack+1;
-                  qmEmMore := True;
-               end;
-            end;
-         end;
-         // Quartermaster's version line.
-         var qmEmVerText : String = 'Quartermaster '+${version};
-         var qmEmVerColor : TColor;
-         _gui_ConvertHexToTColor('FFDFAF', qmEmVerColor);
-         _gui_CreateText('qmver', qmEmVerPar, qmEmVerText, gc_halParentRightWidth, gc_valParentBottomHeight, GetGUIElementPositionX(qmEmVer), qmEmTopY-qmEmTopH, GetGUIElementWidth(qmEmVer), 0, gc_halRight, gc_valMiddle, gc_font_serif_10, qmEmVerColor, True);
-         ParserSetIntValueByKeyByHandle(qmEmUi, 'vers', ParserGetIntValueByKeyByHandle(qmEmUi, 'vers')+1);
-         // A text that cannot be found again would be made again every frame.
-         if (GetGUIElementIndexByNameParent('qmver', qmEmVerPar)=0) then
-         ParserSetIntValueByKeyByHandle(qmEmUi, 'veroff', 1);
-         qmLog('ui version line: made, vers='+IntToStr(ParserGetIntValueByKeyByHandle(qmEmUi, 'vers'))+' stack='+IntToStr(qmEmStack)+' y='+IntToStr(qmEmTopY-qmEmTopH)+' off='+IntToStr(ParserGetIntValueByKeyByHandle(qmEmUi, 'veroff')));
-      end;
-   end;
-   exit;
-end;
-if (qmEmUi<>0) and (ParserGetIntValueByKeyByHandle(qmEmUi, 'lobby')=1) then
-begin
-   ParserSetIntValueByKeyByHandle(qmEmUi, 'lobby', 0);
-   var qmEmLob : Integer = GetGUIElementIndexByNameParent('InternetShell.backgroundparent.background', _gui_GetTop);
-   if (qmEmLob<>0) then
-   if (GetGUIElementIndexByNameParent('qmlobby', qmEmLob)=0) then
-   begin
-      var qmEmLobCus : Integer = ParserGetIntValueByKeyByHandle(qmEmUi, 'lobbycustom');
-      var qmEmLobText : String;
-      // The lobby line, for a custom and for the standard load order.
-      if (qmEmLobCus=1) then
-      qmEmLobText := 'Quartermaster: custom load order - every player needs the same mods in the same order.'
-      else
-      qmEmLobText := 'Quartermaster: standard load order.';
-      // One line, in the grey of vanilla's secondary text (showmainmenu.inc:170;
-      // the window's footer). The lobby window is 1018 wide (showinternetshell.inc:1813),
-      // so the line needs no wrapping.
-      var qmEmLobColor : TColor;
-      _gui_ConvertHexToTColor('999999', qmEmLobColor);
-      _gui_CreateText('qmlobby', qmEmLob, qmEmLobText, gc_halParentMiddle, gc_valParentBottomHeight, 0, -14, 900, 0, gc_halMiddle, gc_valMiddle, gc_font_serif_12, qmEmLobColor, True);
-      ParserSetIntValueByKeyByHandle(qmEmUi, 'lobbies', ParserGetIntValueByKeyByHandle(qmEmUi, 'lobbies')+1);
-      // A line that cannot be found again would be made again every frame.
-      if (GetGUIElementIndexByNameParent('qmlobby', qmEmLob)<>0) then
-      qmLog('lobby line shown custom='+IntToStr(qmEmLobCus))
-      else
-      begin
-         ParserSetIntValueByKeyByHandle(qmEmUi, 'lobbyoff', 1);
-         qmLog('lobby line: the text was not found after it was made; not tried again');
-      end;
-   end;
    exit;
 end;
 var qmEmElm : Integer = GetIntValueByName('ElementHandle');

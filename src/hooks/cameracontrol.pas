@@ -33,11 +33,13 @@ requires: hookgen
 //! `hook`; this one leaves it empty. For the ten-line limit of plan S5 the
 //! hook carries no comment line.
 //!
-//! qmUiEnsure runs on every DoCreate, after the boot: a map load reloads the
-//! GUI machine and drops the manager window's runtime-added states, so they
-//! are checked and put back each time (docs/ui.md). It acts in the main menu
-//! only and returns at once, without a log line, anywhere else - CameraControl
-//! runs in a battle too.
+//! qmUiEnsure runs on every DoCreate, after the boot: it makes the parser qm_ui
+//! and notices that a map load reloaded the GUI machine and dropped the manager
+//! window's runtime-added states. It does not put them back: they are code of
+//! the scripts' checksum, so they are added only when the window is wanted
+//! (qm_ui `want`, set by the button's click or by qmTick; docs/ui.md). It acts
+//! in the main menu only and returns at once, without a log line, anywhere else
+//! - CameraControl runs in a battle too.
 const qmHookGen = ${hookgen};
 var qmHookSm : Integer = GetTriggerManagerStateMachineHandle('qm_core');
 if (qmHookSm=0) then

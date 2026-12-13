@@ -27,10 +27,11 @@ regenerates and restarts (below).
 |---|---|---|---|
 | `ShowQmManager` | `src/screens/showqmmanager.pas` | `data/quartermaster/ui/showqmmanager.inc` | GUI machine (added at run time) |
 | `EventQmManager` | `src/screens/eventqmmanager.pas` | `data/quartermaster/ui/eventqmmanager.inc` | GUI machine (added at run time) |
-| `qmUiEnsure` | `src/states/qmuiensure.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core` |
+| `qmUiEnsure` (adds the two screens when the window is wanted) | `src/states/qmuiensure.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core` |
+| `qmUiMenu` (the button caption, the version line, the lobby's lines) | `src/states/qmuimenu.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core`, from `qmTick` |
 | `qmUiAct`, `qmUiModel`, `qmUiDetails`, `qmUiApply` | `src/states/qmui*.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core` |
 | `qmUiOrder` (load-order commands, twin `ref/order.py ui_move`) | `src/states/qmuiorder.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core` |
-| `qmTick` (restart notice, button caption) | `src/states/qmrestarttick.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core`, from the DoProgress hook |
+| `qmTick` (restart notice, asks for the screens and for the main menu's texts) | `src/states/qmrestarttick.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core`, from the DoProgress hook |
 | `qmPump` (the tick's work when no frame runs it, see *When no frame runs the tick*) | `src/states/qmpump.pas` | `data/quartermaster/core.aix` | trigger manager `qm_core`, from `ShowQmManager` and `EventQmManager` |
 | EventMainMenu hook | `src/hooks/eventmainmenu.pas` | `data/gui/menu.inc/eventmainmenu.inc` | GUI machine (vanilla state) |
 | OnLanEvent hook (host settings, a client's side) | `src/hooks/onlanevent.pas` | `data/gui/menu.inc/onlanevent.inc` | GUI machine (vanilla state), runs `qmHostRecv` |
@@ -58,6 +59,25 @@ reaches `EventQmManager` even if drawing stops half way.
 `StateMachineStateAdd` / `StateMachineStateAddCodeLine`, every line before the
 state first runs (probe 9a verified the mechanism with real clicks).
 
+**Only while the window is wanted (0.1.10).** The two states are code of the
+scripts' checksum (`StateMachineLibraryCodeMD5Checksum`, the value the engine
+answers the public server with), and a map load drops them. Until 0.1.9 they
+were added at every main menu, so a player answered with one checksum in the room
+and another in the match, and the server took a guest out of a match whose
+checksum was not the host's - which happens when the guest's map is made before
+the host's. Now qm_ui `want` = 1 is the request: the EventMainMenu hook sets it on
+the button's click and runs `qmUiEnsure`; `qmTick` sets it when a notice, a
+run's switch or the guard's notice waits for the window (`qm_rt` `gdshow`,
+`uishow`, `rs`, `qm_ui` `mode` = 3) and the states are not in; the self-test's
+`ui` case sets it before it opens the window. CameraControl still runs the
+ensure on every DoCreate, but with `want` = 0 it adds nothing - at a main menu
+nothing is added to the GUI machine until the window is wanted. The states stay
+until a map load or the end of the process: the engine has no call that takes a
+state out again, and reading the GUI machine again from a running GUI state
+made it read freed memory (run of 2026-12-13). What the main menu shows outside
+the window - the button's caption, the version line, the lobby's lines - needs
+no GUI state and is `qmUiMenu`'s.
+
 **No lookup by name is silent when the name is missing.** The engine exports
 no state count; the name lookups (`StateMachineGetStateIndByName`,
 `StateMachineGetStateHndByName`) go through `TXStateMachine.IndexOfState`,
@@ -67,14 +87,17 @@ ERROR line (`IndexOfState(ShowQmManager)`) at the first main menu after every
 battle - harmless, but it read like a fault in the log. A lookup of a present
 name is silent, so the check now asks the other way round, by index:
 
-- `ready` = 0 (new process): the GUI machine was just read from `menu.aix`, so
-  both states are added without a lookup, and the index `ShowQmManager` got is
-  kept in `qm_ui` `showidx` (the log line `ui ensure: added ... index=` shows it).
+- `ready` = 0 and `want` = 1: the GUI machine was just read from `menu.aix` (or a
+  map load dropped the states), so both states are added without a lookup, and the
+  index `ShowQmManager` got is kept in `qm_ui` `showidx` (the log line
+  `ui ensure: added ... index=` shows it). With `want` = 0 nothing is added.
 - `ready` = 1: the name at `showidx` (`StateMachineGetStateNameByInd`) must be
   `ShowQmManager`. A map load reloads the whole GUI machine and drops both
   states together (probe 10), so the index is past the end of the list - the
   states were added at 142 and 143 after `menu.aix`'s 142 - or holds another
-  state; the name differs, and both states are added again.
+  state; the name differs. The ensure logs `screens gone`, sets `ready`, `show`,
+  `event` and `want` back to 0 and does not add the states again: they come back
+  when the window is wanted again.
 - Outside the main menu the state does nothing.
 
 **Checked in game (run g17b1, 2026-10-05):** a skirmish the run switch
@@ -82,7 +105,8 @@ started and the player left through the menu. At the first main-menu DoCreate
 after it the read at the remembered index (142, past the end of the reloaded
 list) answered silently: no `ERROR` line and no `IndexOfState` line, `screens
 gone`, both states added again at 142 and 143, `ready=1 adds=2`, and the
-window opened afterwards (`ui show ... windows=1`). `tools/m6cases.py log RUN
+window opened afterwards (`ui show ... windows=1`) - that was 0.1.9, which added
+them again at once; since 0.1.10 they wait for `want`. `tools/m6cases.py log RUN
 --battles 1` passes. Only that one kind of start was run; the rule of
 `m6cases.py` fails on any `ERROR` line of that DoCreate before `screens gone`, so
 another kind (a campaign mission, a loaded save, a LAN battle) that behaved
@@ -122,8 +146,14 @@ the game loads without Quartermaster - with the about.cfg load-order rules
 (`requires`, `extends`, `loadAfter`, `loadBefore`) put right since 0.1.8: a
 mod that sits before a mod it must load after moves to just behind it, nothing
 else moves (qmOrder, twin `rule_moves` in `ref/order.py`); a cycle of rules
-moves nothing. Once the player has set an order it is kept as it is, a broken
-rule only a WARN. Auto-sort gives the canonical order.
+moves nothing. The same step runs over a saved order and over the order of an
+Apply, after the order is assembled (the saved mods, then those it has not
+placed yet): a player's order is kept as it is except for the one mod a rule
+moves to just behind the mod it must load after. A mod that subscribes later is
+placed after the saved ones, so a rule can break that way; it is put right at
+that boot and order.cfg is written back with the new order. An Apply whose
+order, after the step, is the default one deletes order.cfg. Only a cycle of
+rules is left broken (a FAIL in the report). Auto-sort gives the canonical order.
 
 **Drag was tried and dropped** (2026-09-28). The engine has no
 list drag-and-drop call (its `GUIListBox*` exports insert, delete and select items
@@ -268,9 +298,9 @@ was fine.
   them; the first says so in the log.
 - **A pumped tick** does the work - settings, mod files, the activation
   check, the marker's confirm, an Apply - and leaves out what belongs to a
-  frame: the caption, the version and the lobby line (drawn through
-  `EventQmManager`, which may be the state running the pump), the notices
-  and the run switches, and the restart.
+  frame: the caption, the version and the lobby's lines (`qmUiMenu`), the
+  window's states (qm_ui `want`), the notices and the run switches, and the
+  restart.
 - **The restart** that is pending then runs in `qmPump`, at once: no later
   frame would show the notice or wait out the second after the last write,
   and the minute after which `qmTick` drops a late restart does not count -
@@ -301,8 +331,9 @@ The vanilla button reads "Warsztat modow" (with an o-acute) in the Polish locale
 `showmainmenu.inc:81`; the button `bmodman` at `:141`, made by the local
 `ShowButton` at `:16-24`). `qmTick` compares the caption of
 `MainMenu.col1.row1.wnewgame.bmodman.txtbtn` (`:85-93`) on every main-menu
-frame while the manager's screens are ready, and when ShowMainMenu has drawn
-it again, runs `EventQmManager` with `rename` = 1, which sets "Mod Manager"
+frame, with no regard to `ready` (since 0.1.10 the caption is no job of the
+manager's screens), and when ShowMainMenu has drawn
+it again, runs `qmUiMenu` with `rename` = 1, which sets "Mod Manager"
 the vanilla way (`eventprofile.inc:43-67`: width, logic width,
 text). No hook file is involved. A caption that does not read back as set
 turns the check off (`renameoff`), so it is never set on every frame.
@@ -317,9 +348,9 @@ hook files, plan S5), so it adds a text of its own, `qmver`, to the frame of
 the game's version text `ver`, `MainMenu.col1.row1.wnewgame.ver`
 (`showmainmenu.inc:173`; Renaissance, New Terrain Mod and the Unofficial
 Patch keep it at that path), and changes no text the menu made. `qmTick`
-looks `ver` up on every main-menu frame while the manager's screens are
-ready, and when its frame has no `qmver` (the menu made the frame again) runs
-`EventQmManager` with `verline` = 1. That puts "Quartermaster 0.1.9" in the
+looks `ver` up on every main-menu frame, with no regard to `ready`, and when its
+frame has no `qmver` (the menu made the frame again) runs
+`qmUiMenu` with `verline` = 1. That puts "Quartermaster 0.1.10" in the
 window's head colour `FFDFAF` one line above the stack of texts the menu
 keeps there: `ver`, then each visible text of the frame whose y lies less
 than two heights above the stack's top (New Terrain Mod's own version, a line
@@ -346,8 +377,10 @@ in `ModLibraryGetData` order (mods.ini order), `<k>` a position, `<j>` a record.
 
 | Key | Meaning |
 |---|---|
-| `ready` | 1 while both screen states are in the GUI machine; the EventMainMenu hook opens the window only then |
-| `show`, `event` | 1 once that state was added and not known to be lost |
+| `want` | a request for the window's two states, used once: set to 1 by the EventMainMenu hook on the button's click, by qmTick for a notice or a run's switch (`gdshow`, `uishow`, `rs`, `mode` = 3) and by the self-test before it opens the window; qmUiEnsure reads it, sets it back to 0 and adds the states only when it was 1, so an add that failed is not tried again by a later DoCreate, and a click that comes before the DoCreate after a map load still adds them |
+| `enstry` | how often qmTick asked for the states while they did not come: at most three times, 0 again once `ready` = 1 |
+| `ready` | 1 while both screen states are in the GUI machine (0 until the window is first wanted, and again after a map load); the hook opens the window only then. The caption, the version line and the lobby's order line do not wait for it; the lobby's restart line shows while it is 1 |
+| `show`, `event` | 1 once that state was added and not known to be lost (back to 0 with `ready` when a map load dropped them) |
 | `showidx` | the index `ShowQmManager` got when it was added; the check reads the name there (a different name, or none: the states are gone) |
 | `adds`, `checks` | times the pair was added / confirmed (run evidence) |
 | `n`, `self` | rows; Quartermaster's row or -1 (last enabled mod with `data\quartermaster\core.aix`) |
@@ -370,13 +403,14 @@ in `ModLibraryGetData` order (mods.ini order), `<k>` a position, `<j>` a record.
 | `topi`, `topa` | scroll positions of the two lists |
 | `confchg`, `confn`, `conf<k>` | activation changes in the confirm dialog; its left column (`+ name`, `- name`, at most 14, the last one `... and N more`) |
 | `confon`, `confo<k>`, `confordchg` | its right column: the load order Apply leaves (`1. name`, always shown, at most 14), and whether it changed (head `Load order (changed):`) |
-| `lobby`, `lobbycustom`, `lobbies`, `lobbyoff` | the multiplayer lobby line, for a custom load order only (the standard order has none since 2026-12-05): qmTick sets `lobby` = 1 and `lobbycustom` = 1 when the order is custom and the lobby window has no `qmlobby` text yet; EventQmManager draws it and counts `lobbies`; `lobbyoff` = 1 stops it for the process if the text cannot be found after it was made |
+| `lobby`, `lobbycustom`, `lobbies`, `lobbyoff` | the multiplayer lobby line, for a custom load order only (the standard order has none since 2026-12-05): qmTick sets `lobby` = 1 and `lobbycustom` = 1 when the order is custom and the lobby window has no `qmlobby` text yet; qmUiMenu draws it and counts `lobbies`; `lobbyoff` = 1 stops it for the process if the text cannot be found after it was made |
+| `lobbyrs`, `lobbyrson`, `lobbyrsoff` | the lobby's second line (0.1.10): qmUiMenu makes the text `qmlobbyrs` when it is wanted, shows it while `ready` = 1 and hides it otherwise, hides or shows the order's line `qmlobby` the other way round, and writes what it set to `lobbyrson` (1 shown, 0 hidden); qmTick sets `lobbyrs` = 1 in the internet shell when `ready` = 1 differs from "the text is there and `lobbyrson` = 1" - what was set, not what the engine reads back, since a text in a hidden window may read as hidden; `lobbyrsoff` = 1 stops the asking for the process when the text could not be made |
 | `dn`, `d<k>` | the Details line (`dn` = 1, `d0`) |
 | `cmd`, `arg`, `argside`, `argto`, `argtext`, `close` | the command channel above |
 | `keycmd`, `keyvia`, `keyt` | the last Esc / Enter, the way it came (shortcut, key) and when, for taking one key once |
 | `ping`, `pong` | the fresh-open check that `EventQmManager` runs |
-| `rename`, `renames`, `renameoff` | set by qmTick for the button caption; captions set; 1 when the caption did not read back |
-| `verline`, `vers`, `veroff` | set by qmTick for the version line in the main menu; texts made; 1 when the text could not be found again |
+| `rename`, `renames`, `renameoff` | set by qmTick for the button caption, qmUiMenu sets it; captions set; 1 when the caption did not read back |
+| `verline`, `vers`, `veroff` | set by qmTick for the version line in the main menu, qmUiMenu makes it; texts made; 1 when the text could not be found again |
 | `cmds`, `opens`, `closes`, `applies` | counters (run evidence) |
 
 `qm_ui_src` is a scratch parser the ensure loads each screen file into.
@@ -899,7 +933,9 @@ menu under the modal was never hidden, so nothing has to be re-shown.
 
 ## Hooks and build
 
-**EventMainMenu** (`src/hooks/eventmainmenu.pas`) - five lines. hbuild places
+**EventMainMenu** (`src/hooks/eventmainmenu.pas`) - a few lines: the click on the button
+sets `want` = 1, runs `qmUiEnsure` and opens the window when `ready` = 1, else the
+button keeps its vanilla meaning. hbuild places
 them at the S5 hook index, 0 for this file, so `dist` holds vanilla's bytes
 with those lines in front of the first Code line (tested byte for byte). They
 read Tag and Press themselves, and the vanilla lines they run ahead of
@@ -909,7 +945,8 @@ remap of tag 100) have no effect an early exit could lose. The button's arm is
 
 **CameraControl** (`src/hooks/cameracontrol.pas`) - its last line runs
 `qmUiEnsure` on every DoCreate, after the boot line; the ensure returns at once
-outside the main menu. The hook carries no comment line, to stay within ten.
+outside the main menu, creates `qm_ui`, notices states a map load dropped and adds
+the screens only when `want` = 1 (above). The hook carries no comment line, to stay within ten.
 
 **DoProgress** (`src/hooks/doprogress.pas`) runs `qmTick` on every main-menu
 frame; the notice and the button caption need no hook line of their own.
@@ -950,8 +987,16 @@ left for `qmTick` - the I9 run through the window (`m6cases.py case --i9`,
 - Confirm dialog: two columns, `Changes:` and `Load order:` (see `conf*` keys).
 - Multiplayer lobby: qmTick adds one line (`qmlobby`) to the lobby window
   `InternetShell.backgroundparent.background` (`showinternetshell.inc:682,687,1813`)
-  through EventQmManager, once per window: standard or custom load order;
+  through qmUiMenu, once per window: standard or custom load order;
   `[qm] lobby line shown custom=<0|1>`.
+- Multiplayer lobby, the second line (0.1.10): once the window was shown in this
+  run of the game - by the button, or by itself for a notice - and no map was
+  loaded since (`ready` = 1) the lobby says
+  "Quartermaster: restart the game before an online match - its window was
+  shown in this session." It is the text `qmlobbyrs`, in colour `FFDFAF`, in the
+  place of the order's line (that one is hidden while it shows) and goes - the order's
+  line comes back - when `ready` returns to 0 after a map load.
+  `[qm] lobby restart line on=<0|1> off=<0|1>`.
 - Main menu: Quartermaster's version one line under the game's in the
   bottom-right corner (see "Version in the main menu");
   `[qm] ui version line: made, vers=<n> stack=<k> y=<y> off=<0|1>`.

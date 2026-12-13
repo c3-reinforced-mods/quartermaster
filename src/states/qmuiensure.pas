@@ -11,7 +11,26 @@ requires:
 //! line is added before the state first runs: code added to a compiled state
 //! needs StateMachineLibraryFlush (earlier probe round r4).
 //!
-//! The CameraControl hook runs this state on every DoCreate. It acts in the
+//! Only while a window is wanted (0.1.10). The two states are code of the
+//! scripts' checksum (StateMachineLibraryCodeMD5Checksum, the value the
+//! engine answers the public server with: 103 395 bytes of code lines), and a
+//! map load drops them. Until 0.1.9 they were added at every main menu, so
+//! every player answered with one checksum in the room and another in the
+//! match; the server takes a guest out of a match whose checksum is not the
+//! host's, which is the case whenever the guest's map is made before the
+//! host's (lan event 52 on the guest, then the connection closes; the host
+//! plays on alone). So they are added when something asks for the window -
+//! qm_ui `want` = 1, set by the EventMainMenu hook on the button's click and
+//! by qmTick for a notice or a run's switch. They stay until a map load or
+//! the end of the process: the engine has no call that removes a state, and
+//! StateMachineReloadGUI from a running GUI state made it read freed memory
+//! (qmrestarttick.pas, the lobby's second line, which tells the player to
+//! restart first). What the main menu shows outside the window
+//! (button caption, version line, lobby line) is qmUiMenu's, which needs no
+//! GUI state.
+//!
+//! The CameraControl hook still runs this state on every DoCreate: it makes
+//! the parser qm_ui and notices the states a map load dropped. It acts in the
 //! main menu only, the one place the manager opens from.
 //!
 //! No lookup by name is silent when the name is missing: the engine offers no
@@ -46,7 +65,7 @@ requires:
 //! reading progresswarai.inc that way gave the values' exact byte count
 //! (capability probes, probe 6).
 //!
-//! qm_ui keys written: ready, show, event, showidx, adds, checks (docs/ui.md).
+//! qm_ui keys written: ready, show, event, showidx, adds, checks, want (docs/ui.md).
 //! Whether the state at `qmUtInd` is `qmUtState`: by the index remembered, no
 //! lookup by name; with no index remembered (-1), by name as until 0.1.3,
 //! which costs one ERROR line when the state is gone.
@@ -101,6 +120,11 @@ var qmUeUi : Integer = ParserSelectByKey('qm_ui');
 if (qmUeUi=0) then
 qmUeUi := ParserCreate('qm_ui');
 var qmUeSm : Integer = StateMachineGetGUISMHandle;
+// A request is used once: an add that failed is not tried again by a later
+// DoCreate, and a click that comes before the DoCreate after a map load is
+// still a request once the drop below is noticed.
+var qmUeWant : Integer = ParserGetIntValueByKeyByHandle(qmUeUi, 'want');
+ParserSetIntValueByKeyByHandle(qmUeUi, 'want', 0);
 if (ParserGetIntValueByKeyByHandle(qmUeUi, 'ready')=1) then
 begin
    ParserSetIntValueByKeyByHandle(qmUeUi, 'checks', ParserGetIntValueByKeyByHandle(qmUeUi, 'checks')+1);
@@ -109,11 +133,14 @@ begin
       qmLog('ui ensure: screens present checks='+IntToStr(ParserGetIntValueByKeyByHandle(qmUeUi, 'checks'))+' adds='+IntToStr(ParserGetIntValueByKeyByHandle(qmUeUi, 'adds')));
       exit;
    end;
-   qmLog('ui ensure: screens gone (a map load reloaded the GUI machine); adding them again');
+   qmLog('ui ensure: screens gone (a map load reloaded the GUI machine)');
    ParserSetIntValueByKeyByHandle(qmUeUi, 'ready', 0);
    ParserSetIntValueByKeyByHandle(qmUeUi, 'show', 0);
    ParserSetIntValueByKeyByHandle(qmUeUi, 'event', 0);
 end;
+// The window is not wanted: its states stay out of the GUI machine.
+if (qmUeWant=0) then
+exit;
 // `show` / `event` remember each state on its own, so a state that was
 // added while its partner failed to load is never added a second time.
 var qmUeRt : Integer = ParserSelectByKey('qm_rt');

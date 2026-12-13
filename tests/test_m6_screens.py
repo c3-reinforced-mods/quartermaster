@@ -111,7 +111,7 @@ def test_the_window_is_one_show_event_pair(screens):
 def test_controller_states_go_into_core_aix():
     ui, _helpers = ui_state_templates()
     assert sorted(t.name for t in ui) == ["qmUiAct", "qmUiApply", "qmUiDetails",
-                                          "qmUiEnsure", "qmUiModel", "qmUiOrder"]
+                                          "qmUiEnsure", "qmUiMenu", "qmUiModel", "qmUiOrder"]
     assert set(t.into for t in ui) == {"data/quartermaster/core.aix"}
 
 
@@ -520,6 +520,12 @@ def test_the_hook_opens_the_state_the_ensure_adds(built):
     # The hook reads the flag the ensure writes.
     assert "'ready')=1" in hook
     assert "ParserSetIntValueByKeyByHandle(qmUeUi, 'ready', 1);" in ensure
+    # ... and asks for the states first: the ensure adds them only on `want`.
+    assert "ParserSetIntValueByKeyByHandle(qmMmUi, 'want', 1);" in hook
+    assert hook.index("'want', 1") < hook.index("'qmUiEnsure'") < hook.index("'ready')=1")
+    # ... which reads the request, clears it (used once) and leaves when there was none
+    assert "var qmUeWant : Integer = ParserGetIntValueByKeyByHandle(qmUeUi, 'want');\nParserSetIntValueByKeyByHandle(qmUeUi, 'want', 0);" in ensure
+    assert "if (qmUeWant=0) then\nexit;" in ensure
 
 
 def test_cameracontrol_ensures_the_screens_on_every_docreate():

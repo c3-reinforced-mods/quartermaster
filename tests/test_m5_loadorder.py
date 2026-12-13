@@ -648,27 +648,81 @@ def test_a_rule_that_waits_for_a_disabled_mod_moves_nothing():
     mods = [(CORE, True, b"0"), (LAN, False, b"0"), (QM, True, b"0")]
     _eng, lo = check_order(mods, None, abouts=RULES)
     assert lo.rows == [0, 1, 2] and lo.moved == []
+    # The mod that must load later is off: nothing moves either.
+    mods2 = [(CORE, False, b"0"), (LAN, True, b"0"), (QM, True, b"0")]
+    _eng, lo = check_order(mods2, None, abouts=RULES)
+    assert lo.rows == [0, 1, 2] and lo.moved == []
     # An Apply that switches LAN on puts the rule right in the same step.
     eng, lo = check_order(mods, None, flags=[(LAN, False)], abouts=RULES)
     assert [mods[i][0] for i in lo.rows] == [LAN, CORE, QM]
 
 
-def test_an_order_the_player_set_stays_as_it_is():
+def test_an_order_the_player_set_keeps_its_order_but_not_a_broken_rule():
     mods = [(CORE, True, b"0"), (LAN, True, b"0"), (QM, True, b"0")]
+    # A saved order with a rule broken is put right and written back once.
     eng, lo = check_order(mods, O.render_order([CORE, LAN]), abouts=RULES)
-    assert lo.src == b"saved" and lo.rows == [0, 1, 2] and lo.moved == []
-    assert eng.key(b"qm_order", b"moved") == b"0"
-    # An Apply that asks for Core first keeps it, and saves it.
-    eng, lo = check_order(mods, None, flags=[], order=[CORE, LAN, QM], abouts=RULES)
-    assert lo.src == b"apply" and lo.rows == [0, 1, 2]
+    assert lo.src == b"saved" and lo.rows == [1, 0, 2] and lo.moved == [(0, 1)]
+    assert lo.ext is False
+    assert eng.key(b"qm_order", b"moved") == b"1"
     assert eng.key(b"qm_order", b"file") == b"written"
+    assert eng.written[ORDER] == O.render_order([LAN, CORE])
+    assert (b"[qm] order: " + CORE + b" moved after " + LAN
+            + b" (about.cfg load-order rules)") in eng.log
+    # The healed file is a fixed point: nothing moves, nothing is written.
+    eng, lo = check_order(mods, O.render_order([LAN, CORE]), abouts=RULES)
+    assert lo.moved == [] and eng.key(b"qm_order", b"file") == b"same"
+    # An Apply that asks for Core first is put right as well, and saved.
+    eng, lo = check_order(mods, None, flags=[], order=[CORE, LAN, QM], abouts=RULES)
+    assert lo.src == b"apply" and lo.rows == [1, 0, 2] and lo.moved == [(0, 1)]
+    assert eng.key(b"qm_order", b"file") == b"same"
 
 
-def test_the_order_the_rules_give_through_an_apply_deletes_the_saved_one():
+def test_a_mod_that_subscribes_later_cannot_break_a_saved_order():
+    """Core saved first, LAN subscribed afterwards: LAN is unseen, placed after
+    every saved mod, and Core (loadAfter LAN) ends just behind it."""
+    mods = [(WASD, True, b"0"), (CORE, True, b"0"), (CONF, True, b"0"), (LAN, True, b"0"),
+            (QM, True, b"0")]
+    eng, lo = check_order(mods, O.render_order([WASD, CORE, CONF]), abouts=RULES)
+    assert [mods[i][0] for i in lo.rows] == [WASD, CONF, LAN, CORE, QM]
+    assert lo.unseen == [3] and lo.moved == [(1, 3)]
+    assert eng.key(b"qm_order", b"file") == b"written"
+    assert eng.written[ORDER] == O.render_order([WASD, CONF, LAN, CORE])
+
+
+def test_a_rule_between_a_disabled_pair_moves_nothing_in_a_saved_order():
+    mods = [(CORE, True, b"0"), (LAN, False, b"0"), (QM, True, b"0")]
+    eng, lo = check_order(mods, O.render_order([CORE, LAN]), abouts=RULES)
+    assert lo.rows == [0, 1, 2] and lo.moved == []
+    assert eng.key(b"qm_order", b"file") == b"same"
+
+
+def test_a_cycle_of_rules_moves_nothing_in_a_saved_order():
+    cyc = {CORE: b"id = core\nloadAfter = lanreinforced\n",
+           LAN: b"id = lanreinforced\nloadAfter = core\n"}
     mods = [(CORE, True, b"0"), (LAN, True, b"0"), (QM, True, b"0")]
-    eng, lo = check_order(mods, O.render_order([CORE, LAN]), flags=[], order=[LAN, CORE, QM],
-                          abouts=RULES)
-    assert lo.src == b"apply" and eng.key(b"qm_order", b"file") == b"deleted"
+    eng, lo = check_order(mods, O.render_order([CORE, LAN]), abouts=cyc)
+    assert lo.src == b"saved" and lo.rows == [0, 1, 2] and lo.moved == []
+    assert eng.key(b"qm_order", b"file") == b"same"
+    eng, lo = check_order(mods, None, flags=[], order=[CORE, LAN, QM], abouts=cyc)
+    assert lo.rows == [0, 1, 2] and lo.moved == []
+
+
+def test_an_apply_against_a_rule_is_put_right():
+    mods = [(LAN, True, b"0"), (WASD, True, b"0"), (CORE, True, b"0"), (QM, True, b"0")]
+    eng, lo = check_order(mods, None, flags=[], order=[CORE, WASD, LAN, QM], abouts=RULES)
+    assert lo.src == b"apply" and [mods[i][0] for i in lo.rows] == [WASD, LAN, CORE, QM]
+    assert lo.moved == [(2, 0)]
+    assert eng.key(b"qm_order", b"file") == b"written"
+    assert eng.written[ORDER] == O.render_order([WASD, LAN, CORE])
+
+
+def test_an_apply_that_equals_the_default_deletes_the_saved_order():
+    mods = [(CORE, True, b"0"), (LAN, True, b"0"), (QM, True, b"0")]
+    eng, lo = check_order(mods, O.render_order([LAN, CORE]),
+                          flags=[], order=[CORE, LAN, QM], abouts=RULES)
+    # The default (rule step over mods.ini's order) is LAN, CORE: same as asked after the step.
+    assert lo.src == b"apply" and lo.rows == [1, 0, 2]
+    assert eng.key(b"qm_order", b"file") == b"deleted"
 
 
 def test_a_cycle_of_rules_moves_nothing():
@@ -714,11 +768,12 @@ def test_chains_and_every_kind_of_rule_equal_the_twin_over_random_sets():
 
 
 @pytest.mark.parametrize("old, new", [
-    (b"if (qmOrHit>qmOrK) then", b"if (qmOrHit>qmOrK+1) then"),
+    (b"if (qmOsHit>qmOsK) then", b"if (qmOsHit>qmOsK+1) then"),
     (b"qmOrRow[qmOrM] := qmOrRi[qmOrK];", b"qmOrRow[qmOrM] := qmOrRi[qmOrRiN-1-qmOrK];"),
     (b" and (ParserGetIntValueByKeyByHandle(qmOrMods, 'cycn')=0)", b""),
-    (b"qmOrRi[qmOrHit] := qmOrI;", b"qmOrRi[qmOrHit-1] := qmOrI;"),
-    (b"if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOrI))=1) then", b"if (qmOrI>=0) then"),
+    (b"qmOrW[qmOsHit] := qmOsI;", b"qmOrW[qmOsHit-1] := qmOsI;"),
+    (b"if (ParserGetIntValueByKeyByHandle(qmOrMods, 'on'+IntToStr(qmOsI))=1) then", b"if (qmOsI>=0) then"),
+    (b"qmOrWn := qmOrM;", b"qmOrWn := 0;"),
 ])
 def test_a_wrong_rule_move_is_caught(old, new):
     M5.PATCH["qmorder"] = (old, new)
@@ -726,7 +781,7 @@ def test_a_wrong_rule_move_is_caught(old, new):
         with pytest.raises(AssertionError):
             test_core_after_lan_without_a_player_order_puts_lan_first()
             test_only_the_mod_that_must_load_later_moves()
-            test_an_order_the_player_set_stays_as_it_is()
+            test_an_order_the_player_set_keeps_its_order_but_not_a_broken_rule()
             test_a_cycle_of_rules_moves_nothing()
             test_a_rule_that_waits_for_a_disabled_mod_moves_nothing()
     finally:

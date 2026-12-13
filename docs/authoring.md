@@ -81,8 +81,10 @@ a Workshop mod that has no about.cfg by its number. Quartermaster itself is
   between two active mods count. Quartermaster goes last. Your mod needs no
   Auto-sort press: `loadAfter = <id of the base>` is enough, and the order is
   written to mods.ini and said in the report. A cycle of rules moves
-  nothing and is a FAIL. An order the player set by hand is kept as it is; one
-  that breaks a rule is a WARN that names the mod to load after the other.
+  nothing and is a FAIL. An order the player set by hand is kept as it is
+  except for the same smallest move: a rule it breaks (for instance because
+  your mod subscribed after the order was saved) is put right at the next start
+  and the saved order is rewritten.
 - **Carried changes (`carries`, since 0.1.8).** A mod that builds the changes of
   another mod into its own copies of the files both change (a combined build)
   says so: `carries = <id of that mod>`. It also counts as `loadAfter` for that

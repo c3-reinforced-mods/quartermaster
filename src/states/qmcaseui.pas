@@ -227,6 +227,9 @@ begin
    if (qmCuI=1) and (qmCuOpened=0) then
    begin
       // Diagnostic only: does the window open when the hook is bypassed?
+      // the window's two states are added when it is wanted (qmuiensure.pas)
+      ParserSetIntValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'want', 1);
+      StateMachineExecuteState(GetTriggerManagerStateMachineHandle('qm_core'), 'qmUiEnsure', 0);
       GUIExecuteState('ShowQmManager');
       qmCuPut('direct|'+IntToStr(qmCuVisible));
    end;
@@ -279,6 +282,9 @@ begin
          ParserSetIntValueByKeyByHandle(qmCuUi, 'argside', 1);
          ParserSetValueByKeyByHandle(qmCuUi, 'argtext', '');
          StateMachineExecuteState(qmCuCore, 'qmUiAct', 0);
+         // the window's two states are added when it is wanted (qmuiensure.pas)
+         ParserSetIntValueByKeyByHandle(ParserSelectByKey('qm_ui'), 'want', 1);
+         StateMachineExecuteState(GetTriggerManagerStateMachineHandle('qm_core'), 'qmUiEnsure', 0);
          GUIExecuteState('ShowQmManager');
       end;
       qmCuStep('select');

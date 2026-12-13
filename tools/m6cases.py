@@ -50,7 +50,9 @@ The log rules (docs/ui.md, "Adding the screens"):
     silently for an index past the end: run g17b1, 2026-10-05; docs/ui.md,
     "Adding the screens");
   * one `screens gone` line per return from a battle, never otherwise;
-  * both screen states added 1 + N times, and the last `ready=1 adds=` = 1 + N;
+  * both screen states added the same number of times, at least once and at
+    most 1 + N times, and the last `ready=1 adds=` says that number: since
+    0.1.10 a return from a battle adds nothing until a window is wanted again;
   * at least one `screens present` line: a DoCreate without a map load found
     them silently;
   * every `[qm] ui show` line says `windows=1`: however often the window was
@@ -304,13 +306,16 @@ def log_problems(lines, battles=0, closes=0, run_a=False):
     if len(gone) != battles:
         problems.append("%d 'screens gone' lines, expected %d (one per return from a battle)"
                         % (len(gone), battles))
+    counts = sorted({added.get(name, 0) for name in WINDOW_STATES})
     for name in WINDOW_STATES:
-        if added.get(name, 0) != 1 + battles:
-            problems.append("%s added %d times, expected %d" % (name, added.get(name, 0),
-                                                                1 + battles))
-    if not ready or ready[-1].group(1) != "1" or int(ready[-1].group(2)) != 1 + battles:
+        if not 1 <= added.get(name, 0) <= 1 + battles:
+            problems.append("%s added %d times, expected 1 to %d" % (name, added.get(name, 0),
+                                                                    1 + battles))
+    if len(counts) != 1:
+        problems.append("the window's states were not added equally often: %s" % added)
+    if not ready or ready[-1].group(1) != "1" or int(ready[-1].group(2)) != counts[-1]:
         problems.append("last ensure line %r, expected ready=1 adds=%d"
-                        % (facts["last_ready"], 1 + battles))
+                        % (facts["last_ready"], counts[-1]))
     if present == 0:
         problems.append("no 'screens present' line: no DoCreate found the states silently")
     bad = [w for w in shows if w != 1]

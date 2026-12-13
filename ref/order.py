@@ -386,8 +386,8 @@ Rules (`load_order`, `apply_order`)
    Country, which start without Quartermaster, stopped at "Error compiling
    scripts" with it (docs/plan.md S11).
 2. A confirmed Apply of the window that changed the order saves it - unless
-   the order it asks for is exactly rule 1's (mods.ini's order, Quartermaster
-   last): then order.cfg is deleted and rule 1 applies again. The Apply's
+   the order it asks for, with the same about.cfg step over it (rule 4), is
+   exactly rule 1's (mods.ini's order put right, Quartermaster last): then order.cfg is deleted and rule 1 applies again. The Apply's
    order is used only when it lists every registered mod exactly once (dirs
    compared folded); otherwise the saved order stays and the refusal is
    logged.
@@ -403,6 +403,15 @@ Rules (`load_order`, `apply_order`)
    Unseen mods go last because "after everything the player placed" is the
    one position that never reorders what the player chose, and it is where
    the engine itself appends a new folder in mods.ini (M0).
+4. The about.cfg load-order rules hold in every source (`rule_moves`, the
+   smallest move of rule 1): once the order of rule 1, 2 or 3 is assembled,
+   Quartermaster left out, a mod that sits before an enabled mod it must load
+   after goes to just behind the last such mod, nothing else moves; a cycle
+   of rules moves nothing. A saved order that breaks a rule (a mod that
+   subscribed later was placed after the saved ones, behind a mod that must
+   load after it) is put right and order.cfg written back once. The step
+   comes after `ext` is asked, so a rule's move is not an outside reorder.
+   A broken rule is left only when it cannot be kept (a cycle).
 The saved order is authoritative: mods.ini reordered outside Quartermaster (in
 modman) is put back at the next boot, and the report says so (`ext`).
 """
@@ -450,13 +459,14 @@ class LoadOrder(object):
     unseen   indices placed after the saved ones, in mods.ini's order
     dropped  saved dirs no registered mod has any more
     ext      mods.ini (the registered order) had the placed mods in another
-             order than the saved one: an outside reorder, put back
+             order than the saved one: an outside reorder, put back (asked
+             before the rule step: a rule's move is not one)
     canon    the enabled mods' load order is their canonical order
     save     what order.cfg must hold now: a list of dirs, None for "no
              file" (rule 1), or False for "leave the file as it is"
     why      an Apply's order that was not used: b"count" or b"dirs"
-    moved    [(row, the row it was put after)]: what rule 1 moved to keep the
-             about.cfg load-order rules (empty with a saved order)
+    moved    [(row, the row it was put after)]: what the about.cfg step moved
+             to keep the load-order rules (every source)
     """
 
     __slots__ = ("rows", "src", "unseen", "dropped", "ext", "canon", "save", "why", "moved")
@@ -521,6 +531,14 @@ def _ini_rows(dirs, selfs, edges=None, on=None, moved=None):
     return rows + [i for i in range(len(dirs)) if i in selfs]
 
 
+def _ruled(rows, edges, enabled, n):
+    """`(rows, moved)`: `rows` (no Quartermaster) after the about.cfg step
+    (`rule_moves`); untouched when there are no rules."""
+    if not edges:
+        return list(rows), []
+    return rule_moves(rows, edges, enabled if enabled is not None else [True] * n)
+
+
 def _place(dirs, wanted, skip):
     """`(taken, missing)`: each wanted dir matched to the first registered row
     with the same folded dir that is neither taken yet nor in `skip`."""
@@ -565,11 +583,12 @@ def load_order(dirs, self_dir=None, saved=None, enabled=None, edges=None, cyclic
         # is left, so rule 1 again, and the file goes.
         lo.rows, lo.save = _ini_rows(dirs, selfs, rules, enabled, lo.moved), None
         return _finish(lo, dirs, self_dir, enabled, autosort)
-    # The player's order stands as it is: the rules only warn.
+    # The player's order stands, except for what a rule moves (rule 3).
     lo.src = b"saved"
     lo.unseen = [i for i in ini if i not in taken and i not in selfs]
-    lo.rows = taken + lo.unseen + [i for i in ini if i in selfs]
-    lo.ext = sorted(taken) != taken
+    lo.ext = sorted(taken) != taken          # before the rule step: a move is no outside reorder
+    rows, lo.moved = _ruled(taken + lo.unseen, rules, enabled, len(dirs))
+    lo.rows = rows + [i for i in ini if i in selfs]
     now = [dirs[i] for i in lo.rows if i not in selfs]
     lo.save = now if now != list(saved) else False
     return _finish(lo, dirs, self_dir, enabled, autosort)
@@ -595,7 +614,9 @@ def apply_order(dirs, self_dir=None, saved=None, wanted=None, enabled=None, edge
     ini = _ini_rows(dirs, selfs, None if cyclic else edges, enabled)
     lo = LoadOrder()
     lo.src = b"apply"
-    lo.rows = [i for i in taken if i not in selfs] + [i for i in ini if i in selfs]
+    rows, lo.moved = _ruled([i for i in taken if i not in selfs], None if cyclic else edges,
+                            enabled, len(dirs))
+    lo.rows = rows + [i for i in ini if i in selfs]
     now = [dirs[i] for i in lo.rows if i not in selfs]
     if lo.rows == ini:
         lo.save = None if saved is not None else False
